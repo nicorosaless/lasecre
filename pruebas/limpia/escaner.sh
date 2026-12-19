@@ -14,6 +14,9 @@
 #   --paralelo      contenedores a la vez (4 GB cada uno; Docker tiene 10 GB): 1 o 2.
 #   --conservar     no borra los contenedores (lasecre-escaner-<distro>).
 #   --limpiar       al acabar, borra también las imágenes y las cachés de uv del escáner.
+#   --github        instala lo publicado, como un amigo: el instalar.sh de la rama main
+#                   de GitHub y, con su fuente por defecto, la última estable firmada de
+#                   la rama versiones. No exporta nada local.
 #
 # Por distro y paso (cada uno verde, rojo con la causa, «no soportada» o «saltado»):
 #   limpio       el usuario no trae ~/.config/agents, pw ni ~/.hermes;
@@ -41,6 +44,8 @@ DISTROS="ubuntu:24.04 ubuntu:22.04 debian:12 fedora:41"
 PARALELO=1
 CONSERVAR=""
 LIMPIAR=""
+GITHUB=""
+URL_INSTALAR="https://raw.githubusercontent.com/nicorosaless/lasecre/main/scripts/instalar.sh"
 while [ $# -gt 0 ]; do
   case "$1" in
     --publico) PUBLICO="$2"; shift 2 ;;
@@ -48,6 +53,7 @@ while [ $# -gt 0 ]; do
     --paralelo) PARALELO="$2"; shift 2 ;;
     --conservar) CONSERVAR=1; shift ;;
     --limpiar) LIMPIAR=1; shift ;;
+    --github) GITHUB=1; shift ;;
     *) sed -n '2,30p' "$0"; exit 2 ;;
   esac
 done
@@ -75,7 +81,11 @@ inicio=$(date +%s)
 # --- el árbol público --------------------------------------------------------------
 
 titulo "árbol público"
-if [ -z "$PUBLICO" ]; then
+if [ -n "$GITHUB" ]; then
+  ok "instalo lo publicado: $URL_INSTALAR (fuente de versiones por defecto)"
+  cp "$LIMPIA_REPO/pruebas/e2e/falso_tailscale" "$LIMPIA_DIR/cliente_onboarding.py" "$LIMPIA_DIR/falso_apns.py" "$SRV/"
+  chmod -R a+rX "$T"
+elif [ -z "$PUBLICO" ]; then
   PUBLICO="$T/publico"
   if "$LIMPIA_REPO/scripts/lasecre-exportar" --exportar "$PUBLICO" >"$T/exportar.log" 2>&1; then
     ok "exportado con su puerta: $(tail -1 "$T/exportar.log")"
@@ -85,6 +95,7 @@ if [ -z "$PUBLICO" ]; then
     exit 1
   fi
 fi
+if [ -z "$GITHUB" ]; then
 RAMA="$(git -C "$PUBLICO" rev-parse --abbrev-ref HEAD 2>/dev/null)" || { echo "$PUBLICO no es un repo con commit" >&2; exit 2; }
 git -C "$PUBLICO" bundle create "$SRV/lasecre.bundle" "$RAMA" >/dev/null 2>&1 \
   || { echo "no puedo hacer el bundle de $PUBLICO" >&2; exit 2; }
@@ -93,9 +104,15 @@ ok "instalo $(git -C "$PUBLICO" rev-parse --short HEAD) de $PUBLICO (rama $RAMA)
 cp "$PUBLICO/scripts/instalar.sh" "$SRV/"
 cp "$LIMPIA_REPO/pruebas/e2e/falso_tailscale" "$LIMPIA_DIR/cliente_onboarding.py" "$LIMPIA_DIR/falso_apns.py" "$SRV/"
 chmod -R a+rX "$T"
+fi
 
 ENV_PRUEBA="SECRE_TAILSCALE=/srv/falso_tailscale NARU_E2E_DIR=/home/marta/.cache/falso-tailscale LASECRE_APNS_URL=http://127.0.0.1:8443"
-ENTORNO="LASECRE_FUENTE= LASECRE_REPO=/srv/lasecre.bundle LASECRE_REF=$RAMA LASECRE_SIN_TAILSCALE=1 LASECRE_APNS_EQUIPO=TEAMPRUEBA $ENV_PRUEBA"
+ENTORNO="LASECRE_FUENTE= LASECRE_REPO=/srv/lasecre.bundle LASECRE_REF=${RAMA:-} LASECRE_SIN_TAILSCALE=1 LASECRE_APNS_EQUIPO=TEAMPRUEBA $ENV_PRUEBA"
+ORIGEN="http://127.0.0.1:8000/instalar.sh"
+if [ -n "$GITHUB" ]; then
+  ENTORNO="LASECRE_SIN_TAILSCALE=1 LASECRE_APNS_EQUIPO=TEAMPRUEBA $ENV_PRUEBA"
+  ORIGEN="$URL_INSTALAR"
+fi
 PROVEEDORES="anthropic gemini openrouter deepseek openai-api xai zai kimi-coding minimax alibaba nvidia huggingface lmstudio ai-gateway custom openai-codex"
 TOKEN_APNS="$(printf 'ab%.0s' $(seq 1 32))"
 
@@ -146,7 +163,7 @@ print(json.dumps(d, ensure_ascii=False) if isinstance(d, (dict, list)) else ("" 
   # instalar
   m 'mkdir -p ~/.cache/falso-tailscale; openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out ~/AuthKey_PRUEBA0001.p8 2>/dev/null && chmod 600 ~/AuthKey_PRUEBA0001.p8'
   local t0=$(date +%s)
-  if m "curl -fsSL http://127.0.0.1:8000/instalar.sh | env $ENTORNO LASECRE_APNS_P8=\$HOME/AuthKey_PRUEBA0001.p8 bash" >"$f/instalar.log" 2>&1; then
+  if m "curl -fsSL $ORIGEN | env $ENTORNO LASECRE_APNS_P8=\$HOME/AuthKey_PRUEBA0001.p8 bash" >"$f/instalar.log" 2>&1; then
     apunta instalar verde "$(( $(date +%s) - t0 )) s"
   else
     local causa

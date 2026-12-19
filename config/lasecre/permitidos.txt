@@ -32,6 +32,7 @@ tests/test_lasecre_contratos_app.py	"Nico" not in	el test comprueba que no apare
 config/lasecre/issues.json	nicorosaless/lasecre	repo por defecto de los issues: el repo público
 tests/test_lasecre_reparto.py	REPO = "nicorosaless/lasecre"	el repo público, que el test exige en el instalador y la app
 tests/test_lasecre_publicar.py	nicorosaless/lasecre/versiones/	la fuente de versiones por defecto: la rama versiones del repo público
+pruebas/limpia/escaner.sh	nicorosaless/lasecre/main/scripts/instalar.sh	--github: el instalador publicado del repo público
 tests/test_lasecre_reparto.py	# lo pidió Nico	muestra de lo que la lista negra del exportador tiene que cazar
 tests/test_lasecre_reparto.py	\xff\xfe nico	ídem: un binario no se lee
 tests/test_lasecre_reparto.py	("a.py", "ubuntu-devbox")	ídem: un permitido de la muestra

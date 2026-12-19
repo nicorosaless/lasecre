@@ -65,17 +65,26 @@ hablo desde la app La secre del iPhone, por Tailscale.
    curl -fsSL https://raw.githubusercontent.com/nicorosaless/lasecre/main/scripts/instalar.sh | LASECRE_APNS_P8=<ruta> bash
    (sin la variable si no tengo el fichero).
 4. En Linux, el instalador pide sudo para instalar Tailscale y para activar
-   «linger». No uses sudo por tu cuenta: si falla por eso, dame la orden
-   exacta para que la lance yo en mi terminal y luego vuelve a ejecutar el
-   instalador (se puede repetir sin riesgo).
+   «linger». No uses sudo por tu cuenta. Sin terminal, el instalador no lo
+   pide: imprime la orden (`sudo loginctl enable-linger <usuario>`) y sigue.
+   Si ves ese aviso o falla por sudo, dame la orden exacta para que la lance
+   yo en mi terminal y luego vuelve a ejecutar el instalador (se puede repetir
+   sin riesgo).
 5. Si Tailscale pide iniciar sesión, enséñame el enlace y espera a que te diga
-   que he entrado.
-6. Al acabar, ejecuta `secre doctor` (o `lasecre doctor`, si el instalador
-   avisó de que se llama así) y explícame lo que salga mal. Arregla solo lo
-   que no necesite sudo y no salga de ~/.local/share/lasecre,
-   ~/.hermes/profiles/lasecre y ~/.config/lasecre.
+   que he entrado. Si el comando no termina, no lo repitas en bucle: dime qué
+   ves y espera.
+6. Al acabar, ejecuta `~/.local/bin/secre doctor` (o `~/.local/bin/lasecre
+   doctor`, si el instalador avisó de que se llama así). Imprime JSON:
+   resúmemelo en una lista corta, no me lo pegues. Es normal que salgan en
+   rojo «modelo», «composio», «gmail», «googlecalendar» y «dispositivos»: eso
+   lo hago yo en la web de bienvenida. No lo arregles tú ni me pidas esas
+   claves. Explícame solo lo que salga mal en «servicios», «salud»,
+   «permisos», «tailscale», «serve» y «apns», y arregla lo que no necesite
+   sudo y no salga de ~/.local/share/lasecre, ~/.hermes/profiles/lasecre y
+   ~/.config/lasecre.
 7. Dame la URL de la web de bienvenida que imprime el instalador. Ahí elijo
-   el modelo, pongo mis claves y emparejo el iPhone.
+   el modelo, pongo mis claves y emparejo el iPhone. Cuando me la des, has
+   terminado: no sigas con `secre setup …`.
 
 No me pidas claves de API ni contraseñas en el chat y no las escribas en
 ningún fichero. No abras puertos a internet ni toques el cortafuegos: todo va
