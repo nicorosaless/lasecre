@@ -67,7 +67,7 @@ def mac(tmp_path):
         _doble(bin_, prohibido, f'echo "PROHIBIDO {prohibido} $*" >>{registro}; exit 1')
     home = tmp_path / "home"
     home.mkdir()
-    env = {"PATH": str(bin_), "HOME": str(home), "USER": "marta", "LASECRE_REPO": str(tmp_path / "no-existe.git"),
+    env = {"PATH": str(bin_), "HOME": str(home), "USER": "marta", "LASECRE_REPO": str(tmp_path / "no-existe.git"), "LASECRE_FUENTE": "",
            "TERM": "dumb"}
     return env, bin_, registro
 

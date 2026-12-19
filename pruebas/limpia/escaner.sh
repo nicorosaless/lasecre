@@ -95,7 +95,7 @@ cp "$LIMPIA_REPO/pruebas/e2e/falso_tailscale" "$LIMPIA_DIR/cliente_onboarding.py
 chmod -R a+rX "$T"
 
 ENV_PRUEBA="SECRE_TAILSCALE=/srv/falso_tailscale NARU_E2E_DIR=/home/marta/.cache/falso-tailscale LASECRE_APNS_URL=http://127.0.0.1:8443"
-ENTORNO="LASECRE_REPO=/srv/lasecre.bundle LASECRE_REF=$RAMA LASECRE_SIN_TAILSCALE=1 LASECRE_APNS_EQUIPO=TEAMPRUEBA $ENV_PRUEBA"
+ENTORNO="LASECRE_FUENTE= LASECRE_REPO=/srv/lasecre.bundle LASECRE_REF=$RAMA LASECRE_SIN_TAILSCALE=1 LASECRE_APNS_EQUIPO=TEAMPRUEBA $ENV_PRUEBA"
 PROVEEDORES="anthropic gemini openrouter deepseek openai-api xai zai kimi-coding minimax alibaba nvidia huggingface lmstudio ai-gateway custom openai-codex"
 TOKEN_APNS="$(printf 'ab%.0s' $(seq 1 32))"
 

@@ -49,7 +49,9 @@ HERMES_REPO="${HERMES_REPO:-https://github.com/NousResearch/hermes-agent.git}"
 # Solo si la versión no trae config/lasecre/hermes.commit (las viejas).
 HERMES_COMMIT_DEFECTO="0957277f2f468bac22bbfcfa7c43029858c9597e"
 HERMES_EXTRAS="${HERMES_EXTRAS:-messaging,mcp,anthropic,cli}"
-LASECRE_FUENTE="${LASECRE_FUENTE:-}"
+# Las versiones firmadas del repo público (rama `versiones`). LASECRE_FUENTE=
+# (vacía) instala desde git (LASECRE_REF), sin actualizaciones automáticas.
+LASECRE_FUENTE="${LASECRE_FUENTE-https://raw.githubusercontent.com/nicorosaless/lasecre/versiones/}"
 LASECRE_CANAL="${LASECRE_CANAL:-estable}"
 # Las claves públicas que firman las versiones (igual que config/lasecre/firmantes).
 # La del autor (la privada, en su `pw`). Para probar, LASECRE_FIRMANTES con una de usar y tirar.

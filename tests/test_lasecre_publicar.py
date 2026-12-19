@@ -112,3 +112,11 @@ def test_firmantes_del_repo_tienen_la_clave_del_autor():
                       'AAAAC3NzaC1lZDI1NTE5AAAAIDDP8Ze1IOnFVsEEbgu0D7L56YH+wLehEX0tl9UAcXTJ']
     instalador = (RAIZ / "scripts" / "instalar.sh").read_text()
     assert f"FIRMANTES_DEFECTO='{lineas[0]}'" in instalador
+
+
+def test_el_instalador_baja_por_defecto_las_versiones_firmadas_del_repo_publico():
+    """Sin LASECRE_FUENTE, un amigo instala la última estable firmada y queda con
+    actualizaciones; `LASECRE_FUENTE=` (vacía) vuelve a instalar desde git."""
+    instalador = (RAIZ / "scripts" / "instalar.sh").read_text()
+    assert ('LASECRE_FUENTE="${LASECRE_FUENTE-https://raw.githubusercontent.com/'
+            'nicorosaless/lasecre/versiones/}"') in instalador

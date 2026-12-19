@@ -44,7 +44,7 @@ marta "$C" 'openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out 
 TROZO="$(marta "$C" 'sed -n 2p ~/AuthKey_PRUEBA0001.p8 | cut -c5-28')"
 [ "${#TROZO}" -ge 20 ] || { echo "no he podido generar la clave de prueba"; exit 1; }
 
-ENTORNO="LASECRE_REPO=/srv/lasecre.bundle LASECRE_REF=$RAMA LASECRE_SIN_TAILSCALE=1 \
+ENTORNO="LASECRE_FUENTE= LASECRE_REPO=/srv/lasecre.bundle LASECRE_REF=$RAMA LASECRE_SIN_TAILSCALE=1 \
 SECRE_TAILSCALE=/srv/falso_tailscale NARU_E2E_DIR=/home/marta/.cache/falso-tailscale \
 LASECRE_APNS_EQUIPO=TEAMPRUEBA"
 mkdir_falso='mkdir -p ~/.cache/falso-tailscale'
