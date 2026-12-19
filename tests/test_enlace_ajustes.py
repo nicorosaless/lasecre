@@ -43,8 +43,14 @@ def caja(tmp_path, monkeypatch):
     monkeypatch.setenv("SECRETARIA_AVISOS_TOML", str(tmp_path / "avisos.toml"))
     (tmp_path / "avisos.toml").write_text(PREVIO, encoding="utf-8")
     emp = apns.emparejamiento()
+    # Una instalación de La secre emparejada: Avisos ya no recibe alertas.
+    from lasecre.dispositivos import Dispositivos as Sesiones
+
+    sesiones = Sesiones(tmp_path)
+    _, sesion = sesiones.canjear(sesiones.ofrecer().codigo_largo, "iPhone de prueba", "ios")
     apns.Dispositivos(tmp_path).registrar(TOKEN_APNS, "sandbox", nombre="iPhone de prueba",
-                                          app="com.x", version="1.2")
+                                          app=apns.NARU, version="202612151050",
+                                          dispositivo=sesion.id)
     return tmp_path, emp
 
 
@@ -76,7 +82,7 @@ def test_el_estado_lleva_grupos_opciones_y_dispositivos_sin_secretos(caja):
     assert {"silencio", "agrupar", "canal", "usa_app"} <= set(estado)
     assert estado["dispositivo"]["emparejado"] is True
     assert estado["dispositivo"]["dispositivos"] == [
-        {"nombre": "iPhone de prueba", "entorno": "sandbox", "version": "1.2",
+        {"nombre": "iPhone de prueba", "entorno": "sandbox", "version": "202612151050",
          "visto": estado["dispositivo"]["dispositivos"][0]["visto"]}]
     crudo = json.dumps(estado)
     assert TOKEN_APNS not in crudo and emp.token not in crudo

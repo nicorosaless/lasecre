@@ -28,6 +28,10 @@ config/lasecre/firmantes y en FIRMANTES_DEFECTO de scripts/instalar.sh. Así se 
     scripts/lasecre-publicar --canal nightly --clave-pw --salida <dir>
 
 Las pruebas (pruebas/limpia/) usan claves de usar y tirar.
+
+Una instancia privada se publica sus propias versiones (`scripts/corte-lasecre`):
+`--repo <checkout>` archiva ese checkout de git en vez del de este script, y
+`--si-cambia` no publica nada si el canal ya apunta a ese mismo commit.
 """
 
 from __future__ import annotations
@@ -63,6 +67,15 @@ def falla(texto: str) -> None:
 def git(*args: str) -> str:
     return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True,
                           check=True).stdout.strip()
+
+
+def publicado(salida: Path, canal: str) -> dict:
+    """El manifiesto al que apunta ya el índice del canal en `salida`, o {}."""
+    try:
+        indice = json.loads((salida / "canales" / f"{canal}.json").read_text(encoding="utf-8"))
+        return json.loads((salida / "canales" / indice["manifiesto"]).resolve().read_text(encoding="utf-8"))
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
 
 
 def leer(arbol: Path | None, ref: str, ruta: str) -> str:
@@ -143,6 +156,8 @@ def publicar(a: argparse.Namespace) -> dict:
     arbol = Path(a.arbol).resolve() if a.arbol else None
     ref = a.ref
     commit = a.commit or (git("rev-parse", f"{ref}^{{commit}}") if arbol is None else "0" * 40)
+    if a.si_cambia and arbol is None and publicado(Path(a.salida), a.canal).get("commit") == commit:
+        return {}
     hermes = leer(arbol, ref, "config/lasecre/hermes.commit").strip()
     if not re.fullmatch(r"[0-9a-f]{40}", hermes):
         falla("config/lasecre/hermes.commit no es un commit")
@@ -198,7 +213,17 @@ def main(argv: list[str]) -> int:
     p.add_argument("--secuencia", type=int)
     p.add_argument("--commit")
     p.add_argument("--app-minima")
-    m = publicar(p.parse_args(argv))
+    p.add_argument("--repo", help="el checkout de git que se archiva (por defecto, el de este script)")
+    p.add_argument("--si-cambia", action="store_true",
+                   help="no publica si el canal ya apunta a este commit")
+    a = p.parse_args(argv)
+    if a.repo:
+        global REPO
+        REPO = Path(a.repo).expanduser().resolve()
+    m = publicar(a)
+    if not m:
+        print(json.dumps({"ok": True, "sin_cambios": True, "canal": a.canal}, ensure_ascii=False))
+        return 0
     print(json.dumps({"ok": True, "version": m["version"], "canal": m["canal"], "secuencia": m["secuencia"],
                       "esquema": m["esquema"]}, ensure_ascii=False))
     return 0

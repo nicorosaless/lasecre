@@ -278,8 +278,9 @@ class CanalBark:
 
 
 class CanalApns:
-    """La app `ios/Avisos` por APNs (`lasecre.apns`). Disponible si hay
-    emparejamiento y algún dispositivo. `borrar` es un push de fondo.
+    """La app La secre por APNs (`lasecre.apns`). Disponible si hay
+    emparejamiento y alguna instalación de La secre: la app Avisos ya no recibe
+    alertas (19-12-2026). `borrar` es un push de fondo.
 
     `fuente_de(short_id)` da la `fuente` del aviso (la de `/api/avisos`) para
     meterla en el texto cifrado; sin ella, `fuente` va a null."""
@@ -315,14 +316,17 @@ class CanalApns:
     def _emparejamiento(self):
         return self._apns.leer_emparejamiento(self._ruta_clave)
 
+    def _hay_la_secre(self) -> bool:
+        return any(d.get("app") == self._apns.NARU for d in self.dispositivos.destinos().values())
+
     @property
     def disponible(self) -> bool:
-        return self._emparejamiento() is not None and bool(self.dispositivos.todos())
+        return self._emparejamiento() is not None and self._hay_la_secre()
 
     def _mandar(self, envio: dict, que: str) -> None:
         emp = self._emparejamiento()
-        if emp is None or not self.dispositivos.todos():
-            raise SinConfigurar("la app sin emparejar o sin dispositivos")
+        if emp is None or not self._hay_la_secre():
+            raise SinConfigurar("La secre sin emparejar o sin dispositivos")
         try:
             resultados = self._apns.mandar(envio, emisor=self.emisor, emp=emp,
                                            dispositivos=self.dispositivos, solo_dispositivo=self._solo_dispositivo)
@@ -364,7 +368,7 @@ class CanalEnrutado:
 
     - `bark`: solo Bark.
     - `app`: solo la app. Si APNs falla o no hay dispositivos es `CanalError`
-      y decide el repartidor (Telegram si es urgente; si no, pendiente). No
+      y decide el repartidor (se reintenta; nunca Telegram). No
       cae a Bark: la persona lo quitó del iPhone (2026-12-01) y lo que va a Bark se
       perdería sin que nadie lo supiera.
     - `ambos`: los dos; basta con que llegue por uno.

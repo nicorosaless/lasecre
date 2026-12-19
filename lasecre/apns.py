@@ -44,7 +44,6 @@ from urllib.parse import quote
 from lasecre.util.fs import cerrojo, escribir_atomico
 
 NARU = "com.nicorosales.naru"
-NARU_TIME_SENSITIVE = "202612121144"
 TOPIC = "com.nicorosales.secreavisos"
 ESQUEMA = "secreavisos"
 AAD = b"secreavisos/1"
@@ -456,8 +455,13 @@ class EmisorScript:
 def mandar(envio: dict, *, emisor: Emisor, emp: Emparejamiento,
            dispositivos: Dispositivos, solo_naru: bool = False,
            solo_dispositivo: str | None = None) -> list[dict]:
-    """Manda `envio` a todos los dispositivos y quita los que APNs da por
-    muertos. Devuelve los resultados."""
+    """Manda `envio` a las instalaciones de La secre y quita los dispositivos
+    que APNs da por muertos. Devuelve los resultados.
+
+    Las alertas solo van a La secre (19-12-2026): la app Avisos ya no
+    recibe ninguna, ni de respaldo. Solo le llega el push de fondo, sin
+    contenido, que retira de su pantalla los avisos resueltos. Si ninguna
+    instalación de La secre responde, sube el `ApnsError` del envío."""
     todos = dispositivos.destinos()
     if solo_dispositivo is not None:
         # Una prueba del iPhone debe fallar si solo la recibe otro dispositivo o Avisos.
@@ -465,39 +469,34 @@ def mandar(envio: dict, *, emisor: Emisor, emp: Emparejamiento,
                  if v.get("app") == NARU and v.get("dispositivo") == solo_dispositivo}
     if not todos:
         return []
-    # Cada instalación de Naru tiene su propia clave. Avisos queda de
-    # respaldo y también recibe retiradas de notificaciones antiguas.
+    alerta = envio.get("claro") is not None
     resultados = []
     anteriores = []
-    urgente = envio["cuerpo"]["aps"].get("interruption-level") == "time-sensitive"
-    cubierto = False
+    fallo: ApnsError | None = None
     for token, datos in todos.items():
         paquete = {"apns": token, "entorno": datos["entorno"], **envio}
         if datos.get("app") != NARU:
-            if not solo_naru:
+            if not alerta and not solo_naru:
                 anteriores.append(paquete)
             continue
         if not datos.get("dispositivo"):
             continue
+        # Cada instalación de La secre tiene su propia clave.
         paquete["cabeceras"] = {**envio["cabeceras"], "apns-topic": NARU}
         # Las respuestas y tareas se abren en su propia superficie, sin acciones de aviso.
         aps = dict(envio["cuerpo"]["aps"])
-        if envio.get("claro"):
+        if alerta:
             aps["alert"] = {**ALERTA, "title": "La secre"}
             if json.loads(envio["claro"]).get("grupo") == "chat":
                 aps.pop("category", None)
         paquete["cuerpo"] = {**envio["cuerpo"], "aps": aps}
         try:
-            respuesta = emisor.enviar(clave_naru(emp, datos["dispositivo"]), [paquete])
-            resultados.extend(respuesta)
-            # Un 200 de una build antigua no garantiza el nivel Time Sensitive.
-            version = str(datos.get("version") or "")
-            if not urgente or (re.fullmatch(r"[0-9]{12}", version) and version >= NARU_TIME_SENSITIVE):
-                cubierto |= any(isinstance(r, dict) and r.get("estado") == 200 for r in respuesta)
-        except ApnsError:
-            if not any(d.get("app") != NARU for d in todos.values()):
-                raise
-    if anteriores and (envio.get("claro") is None or not cubierto):
+            resultados.extend(emisor.enviar(clave_naru(emp, datos["dispositivo"]), [paquete]))
+        except ApnsError as error:
+            fallo = error
+    if fallo is not None and not resultados:
+        raise fallo
+    if anteriores:
         resultados.extend(emisor.enviar(emp.clave, anteriores))
     for resultado in resultados:
         if not isinstance(resultado, dict):

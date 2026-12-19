@@ -152,15 +152,26 @@ def test_sin_la_app_conectada_la_cajita_no_se_queda_esperando(tmp_path, sin_tele
     assert salida["ok"] is False and salida["estado"] == "sin_app"
 
 
-def test_en_la_caja_de_dueno_la_cajita_no_va_a_la_app(tmp_path, sin_telegram, monkeypatch):
+def test_en_la_caja_de_dueno_la_cajita_tambien_va_a_la_secre_y_no_a_telegram(
+        tmp_path, sin_telegram, monkeypatch):
+    """19-12-2026: todos los avisos por La secre, también con Telegram."""
     monkeypatch.setenv(cajita.VAR_URL, "off")
     with _servicio(tmp_path, nueva=False, propietario=7) as servicio:
         servicio.publicar_en_app = puente = PuenteApp()
         salida = servicio.pedir_secreto("contraseña de la biblioteca", "para guardarla",
                                         destino="archivo", esperar=False)
-    assert puente.eventos == []
-    # Con la cajita apagada lo dice tal cual, sin intentar Telegram (2026-12-15).
-    assert salida["estado"] == "sin_cajita"
+    assert [tipo for tipo, _ in puente.eventos] == ["tarjeta", "secreto"]
+    assert salida["ok"] and salida["estado"] == "pendiente"
+
+
+def test_sin_nadie_en_la_secre_ni_clave_para_recuperarla_la_cajita_se_cierra(
+        tmp_path, sin_telegram, monkeypatch):
+    monkeypatch.setenv(cajita.VAR_URL, "off")
+    with _servicio(tmp_path, nueva=False, propietario=7) as servicio:
+        servicio.publicar_en_app = PuenteApp(conectados=0)
+        salida = servicio.pedir_secreto("contraseña de la biblioteca", "para guardarla",
+                                        destino="archivo", esperar=False)
+    assert not salida["ok"] and salida["estado"] == "sin_app"
 
 
 def test_en_una_instancia_nueva_el_calendario_es_primary_de_la_unica_cuenta(tmp_path,

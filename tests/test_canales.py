@@ -407,9 +407,10 @@ def _repartidor(tmp_path, canal_tg, **kw):
                              reflejo=lambda *a: True, bot="secre_prueba_bot", reglas=[], **kw)
 
 
-def test_sin_canal_elegido_el_repartidor_sigue_con_bark(tmp_path, monkeypatch):
+def test_sin_canal_elegido_el_repartidor_va_a_la_app(tmp_path, monkeypatch):
     monkeypatch.delenv("SECRETARIA_CANAL_AVISOS", raising=False)
-    assert type(_repartidor(tmp_path, CanalFalso()).bark) is bark.Bark
+    rep = _repartidor(tmp_path, CanalFalso())
+    assert isinstance(rep.bark, canales.CanalEnrutado) and rep.bark.modo("ci") == "app"
 
 
 def test_el_repartidor_usa_el_canal_elegido(tmp_path, monkeypatch, servidor_http):
@@ -423,16 +424,15 @@ def test_el_repartidor_usa_el_canal_elegido(tmp_path, monkeypatch, servidor_http
     assert recibido["json"]["title"] == "CI rojo en demo (main)"
 
 
-def test_con_ntfy_un_codigo_va_por_telegram_y_no_por_ntfy(tmp_path, monkeypatch, servidor_http):
+def test_con_ntfy_un_codigo_no_va_por_ntfy_ni_por_telegram(tmp_path, monkeypatch, servidor_http):
     monkeypatch.setenv("SECRETARIA_CANAL_AVISOS", "ntfy")
     monkeypatch.setenv("SECRETARIA_NTFY_URL", f"{servidor_http.base}/secre")
     falso = CanalFalso()
     rep = _repartidor(tmp_path, falso)
     resultado = rep.emitir(_evento(clave="correo:codigo", grupo="correo",
                                    titulo="Tu código de acceso es 481516"))
-    assert resultado == "telegram"
-    assert servidor_http.recibidos == []
-    assert "481516" in falso.envios[0]["texto"]
+    assert resultado == "no-salio"
+    assert servidor_http.recibidos == [] and falso.envios == []
 
 
 def test_con_canal_telegram_el_repartidor_usa_su_bot(tmp_path, monkeypatch):
@@ -564,12 +564,21 @@ class EmisorApns:
         return [{"apns": e["apns"], "estado": self.estado, "razon": self.razon} for e in envios]
 
 
+@pytest.fixture(autouse=True)
+def _sesiones_de_la_secre_vivas(monkeypatch):
+    """Las instalaciones de La secre de estos tests no tienen sesión emparejada."""
+    from lasecre import apns
+
+    monkeypatch.setattr(apns.Dispositivos, "destinos", apns.Dispositivos.todos)
+
+
 def _app(tmp_path, emisor, dispositivo=True, **kw):
     from lasecre import apns
 
     apns.emparejamiento(tmp_path / "clave")
     if dispositivo:
-        apns.Dispositivos(tmp_path).registrar("ab" * 32, "produccion")
+        apns.Dispositivos(tmp_path).registrar("ab" * 32, "produccion", app=apns.NARU,
+                                              dispositivo="d_12345678")
     return canales.CanalApns(tmp_path, emisor=emisor, ruta_clave=tmp_path / "clave", **kw)
 
 
@@ -593,6 +602,15 @@ def test_la_app_sin_emparejar_o_sin_dispositivos_no_esta_disponible(tmp_path):
         sin_clave.enviar(AVISO)
 
 
+def test_con_solo_la_app_avisos_emparejada_no_hay_canal(tmp_path):
+    """Avisos ya no recibe alertas: sin La secre, el aviso se queda en la Bandeja."""
+    from lasecre import apns
+
+    app = _app(tmp_path, EmisorApns(), dispositivo=False)
+    apns.Dispositivos(tmp_path).registrar("cd" * 32, "produccion", app=apns.TOPIC)
+    assert not app.disponible
+
+
 def test_la_app_rechazada_es_canalerror_y_quita_el_dispositivo_muerto(tmp_path):
     app = _app(tmp_path, EmisorApns(410, "Unregistered"))
     with pytest.raises(CanalError) as error:
@@ -608,12 +626,15 @@ def test_la_app_borra_con_un_push_de_fondo(tmp_path):
     assert envio["cuerpo"]["borrar"] == ["s1"] and envio["claro"] is None
 
 
-def test_sin_canal_en_avisos_toml_el_repartidor_es_bark_tal_cual(tmp_path, monkeypatch):
+def test_sin_canal_en_avisos_toml_el_repartidor_va_a_la_app(tmp_path, monkeypatch):
+    """19-12-2026: sin `canal` (una instalación nueva) todo va a La secre, no a Bark."""
     monkeypatch.delenv("SECRETARIA_CANAL_AVISOS", raising=False)
     toml = tmp_path / "avisos.toml"
     toml.write_text('chat = "1"\ncanal = "tema"\n[canales]\nci = "telepatia"\n')
     monkeypatch.setenv("SECRETARIA_AVISOS_TOML", str(toml))
-    assert type(_repartidor(tmp_path, CanalFalso()).bark) is bark.Bark
+    rep = _repartidor(tmp_path, CanalFalso())
+    assert isinstance(rep.bark, canales.CanalEnrutado)
+    assert rep.bark.modo("ci") == "app" and rep.bark.modo("caja") == "app"
 
 
 def test_con_canal_app_en_avisos_toml_el_repartidor_enruta(tmp_path, monkeypatch):
@@ -623,7 +644,7 @@ def test_con_canal_app_en_avisos_toml_el_repartidor_enruta(tmp_path, monkeypatch
     monkeypatch.setenv("SECRETARIA_AVISOS_TOML", str(toml))
     rep = _repartidor(tmp_path, CanalFalso())
     assert isinstance(rep.bark, canales.CanalEnrutado)
-    assert rep.bark.modo("caja") == "app" and rep.bark.modo("ci") == "bark"
+    assert rep.bark.modo("caja") == "app" and rep.bark.modo("ci") == "app"
     assert rep.bark.app.agrupar == "grupo"
 
 

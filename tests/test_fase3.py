@@ -96,6 +96,23 @@ class Escenario:
     siguiente_id: list
 
 
+class AppConectada:
+    """La secre con el iPhone conectado: guarda el texto de cada tarjeta."""
+
+    def __init__(self):
+        self.textos: list[str] = []
+
+    def marcar(self, chat, canal):
+        pass
+
+    def tarjeta(self, chat, payload, uid):
+        self.textos.append(payload["texto"])
+        return {"ok": True, "conectados": 1}
+
+    def secreto(self, chat, datos):
+        return {"ok": True, "conectados": 1}
+
+
 @pytest.fixture
 def escenario(tmp_path, monkeypatch):
     clarify = ClarifyFalso()
@@ -112,6 +129,8 @@ def escenario(tmp_path, monkeypatch):
     spec.loader.exec_module(modulo)
     rutas = Rutas(raiz_estado=raiz_estado)
     plugin = modulo.Secretaria(propietario=DUENO, rutas=rutas)
+    # Los avisos van solo a La secre (19-12-2026): una app conectada que apunta.
+    plugin.app = AppConectada()
 
     proceso = subprocess.Popen(
         [sys.executable, "-m", "lasecre.mcp_server"],
@@ -216,7 +235,8 @@ def test_una_tarea_recorre_los_seis_estados_y_termina(escenario):
     espera = llamar_en_hilo(esc, "pedir_dato", {"tipo": "codigo", "para_que": "Raco", "destino": "ventana", "ventana": "Raco", "timeout_s": 25})
     veredicto = avisar_y_responder(esc, f"toma, {CODIGO}")
     assert veredicto == {"action": "skip", "reason": "dato recogido"}
-    assert "Para Raco" in esc.gateway.adapters["telegram"].enviados[-1][1]
+    assert "Para Raco" in esc.plugin.app.textos[-1]
+    assert esc.gateway.adapters["telegram"].enviados == []
     espera["hilo"].join(30)
     assert {k: espera["salida"].get(k) for k in ("ok", "estado", "entregado")} == {"ok": True, "estado": "trabajando", "entregado": "ventana"}
 
@@ -228,7 +248,8 @@ def test_una_tarea_recorre_los_seis_estados_y_termina(escenario):
         esc, "solicitar_aprobacion", {"accion": "entregar", "detalle": "P1 de PAR"}
     )
     assert avisar_y_responder(esc, "sí")["action"] == "skip"
-    assert "¿Lo entrego?" in esc.gateway.adapters["telegram"].enviados[-1][1]
+    assert "P1 de PAR" in esc.plugin.app.textos[-1]
+    assert esc.gateway.adapters["telegram"].enviados == []
     permiso["hilo"].join(30)
     # El id de la solicitud deja gastar el sí una vez (guarda_envios).
     assert permiso["salida"] == {"ok": True, "aprobado": True, "estado": "trabajando",

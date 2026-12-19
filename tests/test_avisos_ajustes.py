@@ -88,7 +88,7 @@ def test_como_dict_trae_los_siete_grupos_y_el_silencio():
     assert list(datos["niveles"]) == list(ORDEN_GRUPOS)
     assert datos["niveles"]["ci"] == "urgente" and datos["niveles"]["correo"] == "auto"
     assert datos["silencio"] == {"activo": True, "inicio": 23, "fin": 8}
-    assert (datos["agrupar"], datos["canal"], datos["usa_app"]) == ("todo", "bark", False)
+    assert (datos["agrupar"], datos["canal"], datos["usa_app"]) == ("todo", "app", True)
 
 
 # --- noche ----------------------------------------------------------------------------

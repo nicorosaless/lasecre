@@ -51,6 +51,11 @@ EXCLUIDOS = frozenset({
     "tests/test_lasecre_renombrar.py",
     "docs/lasecre/plan-nucleo.md",
     "tests/test_nucleo_sin_institucion.py",   # su DEUDA nombra rutas a propósito
+    # El corte de la caja del autor pasa de lo viejo a lo nuevo: nombra lo viejo a propósito.
+    "scripts/corte-lasecre",
+    "tests/test_corte_lasecre.py",
+    "pruebas/limpia/corte-dentro.sh",
+    "docs/lasecre/corte.md",
 })
 
 MOVIMIENTOS = (

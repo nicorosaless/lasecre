@@ -913,34 +913,25 @@ class Servicio:
                 raise SecretariaError(str(exc)) from None
             if nueva and not host_de(url or ""):
                 raise SecretariaError("destino pw: entrada nueva; pasa `url` de login")
-        en_app = self.propietario == instancia.PROPIETARIO_APP
-        if not en_app and not cajita.url_base(self.rutas.raiz_estado):
-            # Sin URL no hay enlace que mandar: se dice ya, sin crear la cajita
-            # ni esperar su TTL (bench, el martes 15 de diciembre de 2026).
-            return {"ok": False, "estado": "sin_cajita",
-                    "motivo": ("no puedo pedir el secreto: esta instancia no tiene la URL de la "
-                               "cajita segura ([secre].url en instancia.toml, que pone `secre "
-                               "setup`, o SECRETARIA_CAJITA_URL en el perfil). Díselo al usuario "
-                               "y no le pidas el secreto por el chat.")}
         ahora = self.reloj()
         cajitas = self._cajitas()
+        # Con la clave de La secre el token se deriva del id: la app recupera
+        # la cajita al reconectar aunque estuviera cerrada al pedirla.
+        clave_naru = self._clave_chat_app()
         try:
             caja, token = cajitas.crear(
                 etiqueta=etiqueta, motivo=motivo or "", destino=destino, campos=lista,
                 ahora=ahora, ttl_s=ttl_s, url=url or "", entrada_pw=entrada,
                 hosts_pw=hosts, url_pw=url or "", ofrecer_pw=bool(entrada) and destino == "archivo",
-                dir_archivos=cajita.dir_secretos(self.rutas.raiz_estado) if destino == "archivo" else None)
+                dir_archivos=cajita.dir_secretos(self.rutas.raiz_estado) if destino == "archivo" else None,
+                clave_naru=clave_naru)
         except cajita.CajitaError as exc:
             raise SecretariaError(str(exc)) from None
-        avisada = self._avisar_cajita_en_app(caja, token) if en_app \
-            else self._avisar_cajita(caja, token)
-        if not avisada:
+        # Solo por La secre (19-12-2026): nada por Telegram, ni de respaldo.
+        if not self._avisar_cajita_en_app(caja, token, recuperable=bool(clave_naru)):
             cajitas.cerrar_por_id(caja.id, "sin_aviso", self.reloj())
-            if en_app:
-                return {"ok": False, "estado": "sin_app", "id": caja.id,
-                        "motivo": "la app no está abierta: no le he podido mandar la cajita"}
-            return {"ok": False, "estado": "sin_telegram", "id": caja.id,
-                    "motivo": "no pude mandar la cajita a la persona por Telegram"}
+            return {"ok": False, "estado": "sin_app", "id": caja.id,
+                    "motivo": "no he podido mandarle la cajita a la persona en La secre"}
         del token
         if not esperar:
             return {"ok": True, "estado": "pendiente", "id": caja.id, "destino": destino,
@@ -1004,11 +995,20 @@ class Servicio:
                     raise SecretariaError(str(exc)) from None
         return lista
 
-    def _avisar_cajita_en_app(self, caja, token: str) -> bool:
-        """La cajita como tarjeta de la app (instancia sin Telegram): la tarjeta
-        al diario del chat, sin token; el token, solo por el bus en memoria
-        (evento `secreto`). False si no hay nadie conectado que lo vea."""
+    @staticmethod
+    def _clave_chat_app() -> bytes | None:
+        """El secreto de la ruta `chat-app` del perfil, o None."""
         from lasecre import chat_app
+
+        perfil = chat_app.perfil_del_entorno()
+        return chat_app.secreto_del_perfil(perfil) if perfil is not None else None
+
+    def _avisar_cajita_en_app(self, caja, token: str, recuperable: bool = False) -> bool:
+        """La cajita como tarjeta de La secre: la tarjeta al diario del chat,
+        sin token; el token, solo por el bus en memoria (evento `secreto`), y
+        un aviso genérico al iPhone. True si alguien la ve ya o si la app la
+        recupera al reconectar (`recuperable`)."""
+        from lasecre import apns, chat_app
 
         texto = f"🔐 {caja.etiqueta}" + (f": {caja.motivo}" if caja.motivo else "")
         try:
@@ -1021,25 +1021,10 @@ class Servicio:
         respuesta = self.publicar_en_app("secreto", {"cajita_id": caja.id, "token": token,
                                                      "etiqueta": caja.etiqueta[:80],
                                                      "campos": cajita.campos_publicos(caja)})
-        return bool(respuesta and respuesta.get("conectados"))
-
-    def _avisar_cajita(self, caja, token: str) -> bool:
-        """El botón «Abrir cajita segura» a la persona. El enlace no sale de aquí."""
-        base = cajita.url_base(self.rutas.raiz_estado)
-        if not base:
-            return False
-        bot = self._bot()
-        if bot is None:
-            return False
-        texto = (f"🔐 {caja.etiqueta}" + (f": {caja.motivo}" if caja.motivo else "") +
-                 "\nÁbrelo en la cajita segura: no pasa por el chat ni lo ve el modelo. "
-                 f"Caduca a las {cajita._hora(caja.caduca_en)}.")
-        teclado = {"inline_keyboard": [[{"text": "🔐 Abrir cajita segura",
-                                         "url": cajita.enlace(token, base)}]]}
-        try:
-            return bool(bot.enviar_tarjeta(texto, teclado, html=False))
-        except Exception:  # noqa: BLE001 — el error de la Bot API podría citar el enlace
-            return False
+        if recuperable:
+            apns.avisar_naru(self.rutas.raiz_estado, "chat", "La secre necesita un dato",
+                             f"cajita-{caja.id}")
+        return bool(respuesta and respuesta.get("conectados")) or recuperable
 
     def _esperar_secreto(self, caja) -> dict:
         cajitas = self._cajitas()

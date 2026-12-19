@@ -697,6 +697,32 @@ def test_reconexion_recupera_cajita_viva_solo_para_el_iphone(caja):
     assert not recuperada(caja.iphone)
 
 
+def test_reconexion_recupera_la_cajita_suelta_de_pedir_secreto(caja):
+    """`pedir_secreto` ya no va por Telegram: su cajita, sin espera detrás,
+    también vuelve al reabrir La secre mientras siga sin usar."""
+    import secrets
+
+    clave = secrets.token_bytes(32)
+    caja.puente.secreto_interno = clave
+    ahora = datetime.now(timezone.utc)
+    ficha, token = caja.cajitas.crear(etiqueta="API", motivo="", destino="archivo",
+                                      campos=[{"nombre": "valor", "etiqueta": "API"}], ahora=ahora,
+                                      ttl_s=300, dir_archivos=caja.raiz / "secretos",
+                                      clave_naru=clave)
+    caja.puente.entorno_cajita = cajita.Entorno(cajitas=caja.cajitas, solicitud_viva=lambda i: False)
+    diario = chat_app.DiarioChat(caja.raiz)
+    diario.registrar_salida("tarjeta", {"clase": "necesito", "cajita_id": ficha.id})
+    ruta = "/api/chat/eventos?desde=1&once=1"
+
+    def recuperada():
+        codigo, datos, _ = pedir(caja, "GET", ruta, cabeceras=caja.iphone)
+        return codigo == 200 and any(e.get("event") == "secreto" and e["data"]["token"] == token
+                                     for e in _sse(datos))
+    assert recuperada()
+    caja.cajitas.cerrar_por_id(ficha.id, "cancelada", ahora)
+    assert not recuperada()
+
+
 def test_revocar_el_iphone_durante_deshacer_impide_la_concesion(caja):
     from lasecre.dispositivos import Dispositivos
     ruta = "/api/aprobaciones/apr-irrev"

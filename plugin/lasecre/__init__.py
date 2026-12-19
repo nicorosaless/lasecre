@@ -242,9 +242,9 @@ from lasecre.escritorio import Escritorio, ReservaDelTurno  # noqa: E402
 from lasecre import entrega_cua  # noqa: E402
 from lasecre.rutas import Rutas  # noqa: E402
 try:  # privado del autor (la salud de su caja, con sudo): no sale al repo público
-    from lasecre.salud import RUTA_TELEGRAM_NOTIFY, corre_subprocess, revisar_unidades  # noqa: E402
+    from lasecre.salud import corre_subprocess, revisar_unidades  # noqa: E402
 except ImportError:  # pragma: no cover - árbol público
-    RUTA_TELEGRAM_NOTIFY = corre_subprocess = revisar_unidades = None
+    corre_subprocess = revisar_unidades = None
 from lasecre.servicio import ahora_utc  # noqa: E402
 from lasecre.telegram import Telegram, TelegramError, leer_env  # noqa: E402
 from lasecre.vigilante import (  # noqa: E402
@@ -310,7 +310,6 @@ class Secretaria:
         # Telegram de una petición que nadie contesta en la app.
         self.app: CanalApp | None = None
         self._chat_vistos: dict[str, None] = {}
-        self.programar = _programar
 
     # --- botones y respuestas a una tarjeta (fase 4) ------------------------------
 
@@ -1286,27 +1285,23 @@ class Secretaria:
         return True
 
     def _avisar_salud(self, texto: str, reparada: bool) -> bool:
-        """La caja ya no es cosa de la secre (Q24): lo reparado va al canal
-        `ubuntuavisos`; lo que no se levanta, a la persona por el bot de la caja, y de
-        noche espera (False: el vigilante lo reintenta y a las 8 sale si sigue)."""
-        if reparada:
-            notificar_caja(texto, canal=True)
-            return True
-        if avisos.Ajustes.leer().en_silencio(ahora_utc()):
+        """La salud de la caja va a La secre, nunca a Telegram (19-12-2026): lo
+        reparado queda en la Bandeja sin sonar (`caja`, `baja`); lo que no se
+        levanta es un aviso `alta`. De noche, lo que no se levanta espera
+        (False: el vigilante lo reintenta y a las 8 sale si sigue)."""
+        if not reparada and avisos.Ajustes.leer().en_silencio(ahora_utc()):
             return False
-        from lasecre import apns
-        if apns.activo_naru(self.rutas.raiz_estado):
-            from lasecre import eventos
-            try:
-                estado = self.repartidor().emitir(eventos.Evento(
-                    clave="salud:" + hashlib.sha256(texto.encode()).hexdigest()[:20],
-                    origen="salud", grupo="caja", titulo="Problema en la caja",
-                    detalle_md=avisos.sin_codigos(texto), urgencia="alta"))
-                if estado in ("enviado", "editado", "telegram", "silenciado", "solo-app"):
-                    return True
-            except Exception:
-                logger.warning("secretaria: no se pudo entregar el aviso de salud en Naru")
-        return notificar_caja(texto, canal=False)
+        from lasecre import eventos
+        try:
+            self.repartidor().emitir(eventos.Evento(
+                clave="salud:" + hashlib.sha256(texto.encode()).hexdigest()[:20],
+                origen="salud", grupo="caja",
+                titulo="La caja se ha arreglado sola" if reparada else "Problema en la caja",
+                detalle_md=avisos.sin_codigos(texto), urgencia="baja" if reparada else "alta"))
+        except Exception:  # noqa: BLE001 — el vigilante lo reintenta
+            logger.warning("secretaria: no se pudo apuntar el aviso de salud")
+            return False
+        return True
 
     def _parar(self, ahora):
         parada = self.interceptor.parar(ahora)
@@ -1314,24 +1309,20 @@ class Secretaria:
         return parada
 
     def _avisar(self, solicitud, sesion):
-        """Escribe a la persona y registra el clarify. Devuelve su id, o None."""
-        if self.sin_telegram or getattr(sesion, "chat_id", None) == CHAT_APP_SIN_TELEGRAM:
-            # Solo la app, y sin clarify: aquí no hay intercept que lo
-            # consuma y se tragaría el mensaje siguiente del chat de la app.
-            if not self._avisar_en_app(solicitud, sesion, texto_de_aviso(solicitud)):
-                return None
-            return f"secretaria-app-{uuid.uuid4().hex[:12]}"
-        if sesion is None and self.app is not None:
-            from lasecre import apns
-            if apns.activo_naru(self.rutas.raiz_estado) and self._avisar_en_app(solicitud, None, texto_de_aviso(solicitud)):
-                return f"secretaria-app-{uuid.uuid4().hex[:12]}"
-        if sesion is None:
-            logger.info("secretaria: espera sin sesión conocida; no hay a quién avisar")
-            return None
+        """Avisa a la persona solo por La secre (19-12-2026: nada por Telegram, ni de
+        respaldo) y, si la espera nació en una conversación de Telegram,
+        registra el clarify para que un «vale» allí siga valiendo. Devuelve su
+        id, o None si la app no se ha enterado."""
         texto = texto_de_aviso(solicitud)
-        if not self._avisar_en_app(solicitud, sesion, texto) \
-                and not self._avisar_en_telegram(solicitud, sesion, texto):
+        if not self._avisar_en_app(solicitud, sesion, texto):
+            if sesion is None:
+                logger.info("secretaria: espera sin sesión conocida; no hay a quién avisar")
             return None
+        if self.sin_telegram or sesion is None \
+                or getattr(sesion, "chat_id", None) == CHAT_APP_SIN_TELEGRAM:
+            # Sin clarify: aquí no hay intercept que lo consuma y se tragaría
+            # el mensaje siguiente del chat de la app.
+            return f"secretaria-app-{uuid.uuid4().hex[:12]}"
         clarify_id = f"secretaria-{uuid.uuid4().hex[:12]}"
         clarify = _clarify()
         if clarify is None:
@@ -1349,17 +1340,10 @@ class Secretaria:
         self._sesiones_clarify.add(sesion.session_key)
         return clarify_id
 
-    def _avisar_en_telegram(self, solicitud, sesion, texto: str) -> bool:
-        con_tarjeta = ((solicitud.tipo is TipoSolicitud.APROBACION
-                        and self._avisar_con_tarjeta(solicitud, sesion))
-                       or (solicitud.tipo is TipoSolicitud.DOSFA
-                           and self._avisar_con_cajita(solicitud, sesion, texto)))
-        return bool(con_tarjeta) or self._enviar(sesion.chat_id, texto)
-
     def _avisar_en_app(self, solicitud, sesion, texto: str) -> bool:
-        """Publica la tarjeta y despierta a Naru aunque quede un SSE suspendido.
-        Sin Telegram, el diario y la recuperación de cajitas permiten volver
-        con la app cerrada. Con respaldo, solo avisamos si sigue pendiente.
+        """Publica la tarjeta en el chat de La secre y la despierta aunque
+        quede un SSE suspendido. El diario y la recuperación de cajitas
+        permiten contestar al volver a abrir la app. Nada va a Telegram.
         """
         app = self.app
         chat = CHAT_APP_SIN_TELEGRAM if self.sin_telegram \
@@ -1370,8 +1354,7 @@ class Secretaria:
                 apns.activo_naru(self.rutas.raiz_estado))
         if naru and not chat:
             chat = propietario
-        if app is None or not chat or (not self.sin_telegram and app.destino(chat) != "app"
-                                       and not (naru and chat == propietario)):
+        if app is None or not chat:
             return False
         ficha = None
         try:
@@ -1402,37 +1385,20 @@ class Secretaria:
             if secreto is not None and respuesta is not None:
                 respuesta = app.secreto(chat, secreto) and respuesta
             secreto = None
-        except Exception as fallo:  # noqa: BLE001 — sin app, Telegram
+        except Exception as fallo:  # noqa: BLE001 — sin app no hay aviso
             logger.warning("secretaria: la tarjeta de la app no salió (%s)", type(fallo).__name__)
             return False
         recuperable = ficha is None or bool(clave_naru)
         push = bool(respuesta and naru and recuperable and apns.avisar_naru(
             self.rutas.raiz_estado, "chat", "La secre necesita tu respuesta", "tarjeta-" + solicitud.id))
         conectado = bool(respuesta and respuesta.get("conectados"))
-        if self.sin_telegram or sesion is None or chat == CHAT_APP_SIN_TELEGRAM:
-            if respuesta is not None and (ficha is None or conectado or push):
-                return True
-            if ficha is not None:
-                cajitas.cerrar_por_id(ficha.id, "sin_aviso", ahora_utc())
-            return False
-        if not (push if naru else conectado):
-            return False
-        ident = solicitud.id
-        restante = (solicitud.expira_en - ahora_utc()).total_seconds()
-        if restante > 0:
-            self.programar(min(RESPALDO_TELEGRAM_S, restante / 3),
-                           lambda: self._respaldo_en_telegram(ident, sesion))
-        return True
-
-    def _respaldo_en_telegram(self, solicitud_id: str, sesion) -> None:
-        """La petición sigue sin contestar en la app: también a Telegram."""
-        try:
-            solicitud = self.almacen.solicitud(solicitud_id)
-            if solicitud is None or not solicitud.pendiente(ahora_utc()):
-                return
-            self._avisar_en_telegram(solicitud, sesion, texto_de_aviso(solicitud))
-        except Exception:  # noqa: BLE001
-            logger.warning("secretaria: no pude pasar la petición a Telegram", exc_info=True)
+        # Una aprobación queda en el diario y una cajita con clave de La secre
+        # se recupera al reconectar: las dos esperan a que la persona abra la app.
+        if respuesta is not None and (recuperable or conectado or push):
+            return True
+        if ficha is not None:
+            cajitas.cerrar_por_id(ficha.id, "sin_aviso", ahora_utc())
+        return False
 
     def _con_clarify(self, sesion) -> list[str]:
         """La sesión actual y todas las que tienen un clarify nuestro, una vez."""
@@ -1465,73 +1431,6 @@ class Secretaria:
             clarify.clear_session(clave)
         except Exception:  # noqa: BLE001
             logger.warning("secretaria: no se pudo resolver el clarify")
-
-    def _avisar_con_tarjeta(self, solicitud, sesion) -> bool:
-        """La solicitud como tarjeta con botones (fase 5). False si no
-        toca (`aprobar_con_botones`, canal sin tarjetas) o si no ha salido: se
-        avisa entonces con el texto de siempre.
-
-        Va al chat donde la persona habla, como el texto; suena a cualquier hora:
-        la secre está esperando la respuesta.
-        """
-        try:
-            repartidor = self.repartidor()
-            canal = repartidor.canal
-            if not repartidor.ajustes.aprobar_con_botones:
-                return False
-            from lasecre import aprobaciones, botones, render, tarjetas
-
-            ahora = ahora_utc()
-            fichas = botones.Botones(repartidor.raiz) if self.botones_activos else None
-            tarjeta = aprobaciones.tarjeta(solicitud, fichas, ahora)
-            destino = f"telegram:{sesion.chat_id}"
-            html, teclado = render.pintar(tarjeta)
-            mensaje = render.entregar(tarjeta, lambda texto, botones_, es_html: canal.enviar(
-                destino, texto, botones_, False, es_html))
-            if mensaje in (None, ""):
-                return False
-            tarjetas.Libro(repartidor.raiz).poner(
-                tarjeta.clave, tarjeta.clase, destino, str(mensaje), html, ahora, teclado,
-                estado="aprobacion", contexto=tarjeta.contexto)
-            return True
-        except Exception:  # noqa: BLE001 — sin tarjeta, el texto de siempre
-            logger.warning("secretaria: la tarjeta de aprobación no salió; va por texto",
-                           exc_info=True)
-            return False
-
-    def _avisar_con_cajita(self, solicitud, sesion, texto: str) -> bool:
-        """El 🔐 de `pedir_dato` con el botón «Abrir cajita segura»
-        (`lasecre.cajita`): la persona puede escribir el dato en una página
-        privada del tailnet en vez de en el chat. Las dos vías siguen vivas; la
-        primera que llega gana. False (y el texto de siempre) si la cajita está
-        apagada, no hay bot o el envío falla. El enlace no va a ningún log.
-        """
-        try:
-            from lasecre import cajita
-
-            base = cajita.url_base(self.rutas.raiz_estado)
-            bot = _bot_de_estado(sesion.chat_id) if base else None
-            if bot is None:
-                return False
-            ahora = ahora_utc()
-            cajitas = cajita.Cajitas(cajita.raiz_de(self.rutas.raiz_estado))
-            ficha, token = cajita.para_solicitud(cajitas, solicitud, ahora)
-            teclado = {"inline_keyboard": [[{"text": "🔐 Abrir cajita segura",
-                                             "url": cajita.enlace(token, base)}]]}
-            del token
-            try:
-                enviado = bot.enviar_tarjeta(
-                    texto + "\nO escríbelo en la cajita segura: no pasa por el chat.", teclado,
-                    html=False)
-            except Exception:  # noqa: BLE001 — el error de la Bot API podría citar el enlace
-                enviado = None
-            if not enviado:
-                cajitas.cerrar_por_id(ficha.id, "sin_aviso", ahora)
-                return False
-            return True
-        except Exception as fallo:  # noqa: BLE001 — sin cajita, el texto de siempre
-            logger.warning("secretaria: la cajita no salió (%s); va por texto", type(fallo).__name__)
-            return False
 
     def _cerrar_tarjeta(self, solicitud_id: str) -> None:
         """La aprobación ya no está viva: su tarjeta, sin botones y con cómo
@@ -1631,11 +1530,13 @@ def entregar_aviso_de_cron(response_text: str = "", session_id: str = "",
                            platform: str = "", **_otros) -> str | None:
     """Hook `transform_llm_output`: el aviso de un cron, repartido (plan-secre-bark).
 
-    El buenos días va corto a Telegram (y sus «PLAZO:», a Bark `agenda`); las
-    líneas del correo son eventos; un recordatorio que pidió la persona, un evento
-    `agenda`; lo informativo (`INFORMATIVOS`), `equnovo` en `baja`. Solo toca
-    crons que entregan en Telegram; el resto, y cualquier turno que no sea de
-    cron, sigue igual.
+    El buenos días va corto al chat de La secre (y sus «PLAZO:», a `agenda`);
+    las líneas del correo son eventos; un recordatorio que pidió la persona, un
+    evento `agenda`; lo informativo (`INFORMATIVOS`), `equnovo` en `baja`.
+    Solo toca crons que entregan en Telegram; el resto, y cualquier turno que
+    no sea de cron, sigue igual. Si el reparto falla, la respuesta queda
+    entera en la Bandeja (`_apuntar_sin_reparto`) y el cron calla: nunca la
+    entrega en Telegram (19-12-2026).
     """
     if platform != "cron" or not (response_text or "").strip():
         return None
@@ -1685,11 +1586,27 @@ def entregar_aviso_de_cron(response_text: str = "", session_id: str = "",
                 "contexto": {"informativo": True} if informativo else {}}))
         for plazo in plazos:
             repartidor.emitir(productores.evento_de_plazo(plazo, nombre or "cron"))
-    except Exception:  # noqa: BLE001 — sin reparto: lo entrega el cron
+    except Exception:  # noqa: BLE001 — sin reparto: a la Bandeja, nunca a Telegram
         logger.warning("secretaria: el aviso del cron %s no salió repartido; "
-                       "lo entrega el cron", nombre)
-        return None
+                       "va entero a la Bandeja", nombre)
+        _apuntar_sin_reparto(nombre, response_text)
     return "[SILENT]"
+
+
+def _apuntar_sin_reparto(nombre: str, texto: str) -> None:
+    """La respuesta de un cron que no se pudo repartir, como un solo aviso
+    `agenda` con el texto sin códigos. Nunca lanza."""
+    try:
+        from lasecre import eventos
+
+        _repartidor(_rutas().raiz_estado).emitir(eventos.Evento.desde_dict({
+            "clave": f"cron:{nombre or 'cron'}:sin-reparto:"
+                     f"{hashlib.sha256(texto.encode()).hexdigest()[:16]}",
+            "origen": nombre or "cron", "grupo": "agenda",
+            "titulo": f"Lo que dijo el cron {nombre or 'sin nombre'}",
+            "detalle_md": avisos.sin_codigos(texto.strip())[:4000]}))
+    except Exception:  # noqa: BLE001 — ni eso: queda en el log del cron
+        logger.warning("secretaria: tampoco pude apuntar el aviso del cron %s", nombre)
 
 
 def _entrega_en_telegram(job: dict) -> bool:
@@ -1698,13 +1615,6 @@ def _entrega_en_telegram(job: dict) -> bool:
         return True
     origen = job.get("origin") or {}
     return destino == "origin" and str(origen.get("platform", "")).lower() == "telegram"
-
-
-def _programar(segundos: float, tarea) -> None:
-    """`tarea` dentro de `segundos`, en un hilo daemon (la caída a Telegram)."""
-    temporizador = threading.Timer(segundos, tarea)
-    temporizador.daemon = True
-    temporizador.start()
 
 
 def _repartidor(raiz) -> avisos.Repartidor:
@@ -1743,37 +1653,6 @@ def _comprobar_en_vivo(fila):
     # El hilo se mira en su cuenta (su alias de `lasecre.cuentas`), la del contexto del aviso.
     return estado_vivo.revisar(fila, gh=ci.gh, gmail=cierre_correo.lector_de(fila),
                                ahora=ahora_utc())
-
-
-def notificar_caja(texto: str, canal: bool) -> bool:
-    """El `telegram-notify.sh` de la caja (`SECRETARIA_TELEGRAM_NOTIFY`), con su bot.
-
-    `canal=True` va a `ubuntuavisos` (`--avisos`), a cualquier hora: es el
-    registro de la caja, no un aviso de la secre. Si el script aún no conoce
-    ese flag, no se manda nada (llegaría a la persona, que es justo lo que se quita)
-    y queda en el log. `canal=False` es el privado de la persona.
-    """
-    propio = os.environ.get("SECRETARIA_TELEGRAM_NOTIFY")
-    if not propio and RUTA_TELEGRAM_NOTIFY is None:
-        logger.info("secretaria: sin script de avisos de la caja; solo al log: %s", texto)
-        return False
-    script = Path(propio or Path.home() / RUTA_TELEGRAM_NOTIFY)
-    try:
-        # La variable que lee el flag, no el flag: un comentario con
-        # «--avisos» no basta para saber que el script lo entiende.
-        conoce_avisos = "TELEGRAM_AVISOS_CHANNEL" in script.read_text(encoding="utf-8")
-    except OSError:
-        logger.warning("secretaria: no existe %s; aviso de la caja sin enviar: %s", script, texto)
-        return False
-    if canal and not conoce_avisos:
-        logger.info("secretaria: telegram-notify.sh sin --avisos; solo al log: %s", texto)
-        return True
-    argumentos = [str(script), *(["--avisos"] if canal else []), f"secre: {texto}"]
-    try:
-        proceso = subprocess.run(argumentos, capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return proceso.returncode == 0
 
 
 def _t3():
@@ -2997,8 +2876,6 @@ def _envolver_hacia_app(clase) -> None:
 RUTA_CHAT_APP = "chat-app"
 URL_PUENTE_APP = os.environ.get("SECRETARIA_PUENTE_APP",
                                 "http://127.0.0.1:8649") + "/interno/chat/evento"
-# Cuánto espera una petición bloqueante en la app antes de caer también a Telegram.
-RESPALDO_TELEGRAM_S = 45
 # Marca del evento que mete `_meter_chat_app`: el `seq` del mensaje de la app.
 CHAT_APP_MARCA = "_secre_chat_app_seq"
 # El chat del adapter del webhook donde entra la app en una instancia sin

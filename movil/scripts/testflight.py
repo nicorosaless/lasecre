@@ -3,11 +3,16 @@
 
 Uso: testflight.py <número de build>          espera y la da al grupo «La persona»
      testflight.py estado <número de build>   estado, sin cambiar nada
-     testflight.py preparar-revision <nombre> <apellido> <correo> <teléfono>
-                                              contacto de la revisión beta (una vez)
+     testflight.py preparar-revision <nombre> <apellido> <correo> [teléfono]
+                                              contacto de la revisión beta (una vez); sin
+                                              teléfono se conserva el que ya tenga Apple
      testflight.py amigos <número de build> [novedades]
                                               la da al grupo externo «Amigos» (enlace
-                                              público) y la manda a la revisión beta
+                                              público) y la manda a la revisión beta; si
+                                              falta el contacto, la deja en el grupo sin
+                                              mandarla y sale con 4
+
+El grupo interno es «La persona» salvo que `LASECRE_TF_GRUPO` diga otro.
 
 Espera a que Apple procese la build (hasta 45 min), crea si no está el grupo
 interno «La persona» con acceso a todas las builds, mete en él al titular de la
@@ -32,7 +37,7 @@ from pathlib import Path
 import jwt  # PyJWT, en el python3 del sistema
 
 BUNDLE = "com.nicorosales.naru"
-GRUPO = "La persona"
+GRUPO = os.environ.get("LASECRE_TF_GRUPO", "").strip() or "La persona"
 API = "https://api.appstoreconnect.apple.com/v1"
 
 
@@ -162,20 +167,27 @@ DESCRIPCION_BETA = (
     "La secre es una asistente personal que vive en tu ordenador: lee tu correo y tu calendario, "
     "te avisa de lo que importa y te pide permiso antes de enviar, entregar o borrar nada.")
 NOTA_REVISION = (
-    "The app talks to the user's own Linux computer, where the assistant runs, so it needs that "
-    "computer to work. To review it without one: on the welcome screens tap «Saltar», then "
-    "«Tengo un código»; on the «Empareja tu iPhone» screen, long-press the title «Empareja tu "
-    "iPhone». The whole app then runs with demo data (Bandeja, Plazos, Chat, Configuración).")
+    "The app is the iPhone client of an assistant that runs on the user's own computer (Linux or "
+    "macOS). The phone reaches that computer over the user's private Tailscale network after "
+    "pairing with a QR code shown by the computer. There is no shared server and no account to "
+    "log in with, so we cannot provide demo credentials. To review it without a computer: on the "
+    "welcome screens tap «Saltar», then «Tengo un código»; on the «Empareja tu iPhone» screen, "
+    "long-press the title «Empareja tu iPhone». The whole app then runs with built-in demo data "
+    "(Bandeja, Plazos, Chat, Configuración). Nothing is sent anywhere in demo mode.")
+QUE_PROBAR = (
+    "Primera versión para amigos. Necesitas tener la secre instalada en tu ordenador y Tailscale "
+    "en el ordenador y en el iPhone. Empareja escaneando el QR que te enseña el ordenador. Prueba "
+    "el chat, la Bandeja, los Plazos y las aprobaciones (nada se envía, entrega ni borra sin que "
+    "lo apruebes tú). Si algo falla, cuéntalo con una captura desde TestFlight.")
 
 
-def preparar_revision(nombre: str, apellido: str, correo: str, telefono: str) -> None:
-    """Contacto de la revisión beta y la descripción en español: Apple los pide para el grupo externo."""
+def preparar_revision(nombre: str, apellido: str, correo: str, telefono: str | None = None) -> None:
+    """Contacto de la revisión beta y la descripción en español: Apple los pide para el grupo externo.
+
+    Apple exige el teléfono en cada PATCH del contacto. Sin teléfono se reutiliza el guardado; si
+    no hay ninguno, guarda solo la descripción y sale con 4.
+    """
     app = app_id()
-    detalle = api("GET", f"/apps/{app}/betaAppReviewDetail")["data"]
-    api("PATCH", f"/betaAppReviewDetails/{detalle['id']}", {"data": {
-        "type": "betaAppReviewDetails", "id": detalle["id"],
-        "attributes": {"contactFirstName": nombre, "contactLastName": apellido, "contactEmail": correo,
-                       "contactPhone": telefono, "demoAccountRequired": False, "notes": NOTA_REVISION}}})
     locales = api("GET", f"/apps/{app}/betaAppLocalizations")["data"]
     es = next((l for l in locales if l["attributes"]["locale"].startswith("es")), None)
     atributos = {"description": DESCRIPCION_BETA, "feedbackEmail": correo}
@@ -186,7 +198,17 @@ def preparar_revision(nombre: str, apellido: str, correo: str, telefono: str) ->
     else:
         api("PATCH", f"/betaAppLocalizations/{es['id']}", {"data": {
             "type": "betaAppLocalizations", "id": es["id"], "attributes": atributos}})
-    print("Contacto de revisión y descripción beta guardados.")
+    print("Descripción beta guardada.")
+    detalle = api("GET", f"/apps/{app}/betaAppReviewDetail")["data"]
+    telefono = telefono or detalle["attributes"].get("contactPhone")
+    if not telefono:
+        print("Falta el teléfono de contacto: no guardo el contacto de revisión (Apple lo exige).")
+        raise SystemExit(4)
+    api("PATCH", f"/betaAppReviewDetails/{detalle['id']}", {"data": {
+        "type": "betaAppReviewDetails", "id": detalle["id"],
+        "attributes": {"contactFirstName": nombre, "contactLastName": apellido, "contactEmail": correo,
+                       "contactPhone": telefono, "demoAccountRequired": False, "notes": NOTA_REVISION}}})
+    print("Contacto de revisión guardado.")
 
 
 def grupo_amigos(app: str) -> dict:
@@ -204,11 +226,6 @@ def grupo_amigos(app: str) -> dict:
 def amigos(numero: str, novedades: str) -> None:
     """Da una build ya procesada al grupo externo y la manda a la revisión beta de Apple."""
     app = app_id()
-    detalle = api("GET", f"/apps/{app}/betaAppReviewDetail")["data"]["attributes"]
-    faltan = [k for k in ("contactFirstName", "contactLastName", "contactEmail", "contactPhone") if not detalle.get(k)]
-    if faltan:
-        raise SystemExit("Falta el contacto de la revisión beta (" + ", ".join(faltan) + "): "
-                         "testflight.py preparar-revision <nombre> <apellido> <correo> <teléfono>")
     b = build_de(app, numero)
     if b is None or b["attributes"]["processingState"] != "VALID":
         raise SystemExit(f"La build {numero} aún no está procesada: testflight.py {numero} primero.")
@@ -225,6 +242,15 @@ def amigos(numero: str, novedades: str) -> None:
     if not en_grupo(grupo, b["id"]):
         api("POST", f"/betaGroups/{grupo['id']}/relationships/builds",
             {"data": [{"type": "builds", "id": b["id"]}]})
+    print(f"  build {numero} en el grupo «{AMIGOS}»")
+    detalle = api("GET", f"/apps/{app}/betaAppReviewDetail")["data"]["attributes"]
+    faltan = [k for k in ("contactFirstName", "contactLastName", "contactEmail", "contactPhone") if not detalle.get(k)]
+    if faltan:
+        print("No la mando a la revisión beta: falta el contacto (" + ", ".join(faltan) + "). "
+              "testflight.py preparar-revision <nombre> <apellido> <correo> <teléfono> y repite.")
+        grupo = api("GET", f"/betaGroups/{grupo['id']}")["data"]
+        print(f"Enlace de TestFlight para los amigos: {grupo['attributes'].get('publicLink') or '(aún sin enlace)'}")
+        raise SystemExit(4)
     try:
         api("POST", "/betaAppReviewSubmissions", {"data": {
             "type": "betaAppReviewSubmissions",
@@ -241,10 +267,10 @@ def amigos(numero: str, novedades: str) -> None:
 def main() -> None:
     if len(sys.argv) == 3 and sys.argv[1] == "estado":
         return estado(sys.argv[2])
-    if len(sys.argv) == 6 and sys.argv[1] == "preparar-revision":
+    if len(sys.argv) in (5, 6) and sys.argv[1] == "preparar-revision":
         return preparar_revision(*sys.argv[2:6])
     if len(sys.argv) in (3, 4) and sys.argv[1] == "amigos":
-        return amigos(sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else "Primera versión para probar.")
+        return amigos(sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else QUE_PROBAR)
     if len(sys.argv) != 2 or not sys.argv[1].isdigit():
         raise SystemExit(__doc__)
     numero = sys.argv[1]

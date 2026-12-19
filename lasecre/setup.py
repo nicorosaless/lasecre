@@ -110,6 +110,16 @@ POR_DEFECTO_CODEX = ("gpt-6.2-sol", "low")
 MODULOS_CONTRATO = frozenset({"t3", "escritorio", "navegador", "cuotas", "caja",
                               "tareas", "whatsapp", "voz"})
 
+# La capa de la instancia (`config/instancia/`, solo en una instancia privada): lo que una
+# instancia añade al núcleo en cada `secre setup servicios`, también al actualizarse.
+#   servicios         ejecutable: se lanza después de escribir el perfil del núcleo y antes
+#                     de instalar las unidades; puede reescribir el perfil y poner las suyas.
+#   nucleo-fuera.txt  unidades del núcleo que la instancia sustituye (una por línea, sin
+#                     sufijo): ni se instalan ni se esperan.
+CAPA = "instancia"
+CAPA_GANCHO = "servicios"
+CAPA_FUERA = "nucleo-fuera.txt"
+
 _MARCADOR = re.compile(r"@([A-Z][A-Z0-9_]*)@")
 _CLAVE_ENV = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -135,6 +145,20 @@ def _ejecutar(orden: list[str], entorno: dict | None = None) -> Resultado:
     env = {**os.environ, **(entorno or {})}
     try:
         p = subprocess.run(orden, capture_output=True, text=True, timeout=60, env=env,
+                           stdin=subprocess.DEVNULL)
+    except FileNotFoundError:
+        return Resultado(127, "", f"no existe {orden[0]}")
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return Resultado(1, "", f"{orden[0]}: {type(exc).__name__}")
+    return Resultado(p.returncode, p.stdout, p.stderr)
+
+
+def _ejecutar_capa(orden: list[str], entorno: dict | None = None) -> Resultado:
+    """Como `_ejecutar`, con más plazo: el gancho de la capa de la instancia
+    (`config/instancia/servicios`) instala unidades y crons, y tarda minutos."""
+    env = {**os.environ, **(entorno or {})}
+    try:
+        p = subprocess.run(orden, capture_output=True, text=True, timeout=1800, env=env,
                            stdin=subprocess.DEVNULL)
     except FileNotFoundError:
         return Resultado(127, "", f"no existe {orden[0]}")
@@ -214,6 +238,7 @@ class Entorno:
     puerto: int = PUERTO_ENLACE
     python: str = sys.executable
     ejecutar: Callable[..., Resultado] = _ejecutar
+    ejecutar_capa: Callable[..., Resultado] = _ejecutar_capa
     http: Callable[..., tuple[int, Any]] = _http
     lanzar: Callable[[list[str], dict, Path], int] = _lanzar
     vivo: Callable[[int], bool] = _vivo
@@ -226,6 +251,10 @@ class Entorno:
     qr_texto: Callable[[str], str] | None = None
     qr_svg: Callable[[str], str] | None = None
     _modulos_validos: Callable[[], set[str]] | None = field(default=None, repr=False)
+    # La capa de la instancia (`config/instancia` de la versión): solo existe en una
+    # versión de una instancia privada (el repo público no la trae, config/lasecre/publico.txt).
+    # La pone `desde_os`; un Entorno hecho a mano (los tests) no tiene capa.
+    capa: Path | None = None
 
     @property
     def nombre_perfil(self) -> str:
@@ -275,6 +304,7 @@ class Entorno:
             hermes_venv=Path(env.get("SECRE_HERMES") or hermes_venv_por_defecto(home, repo)),
             composio_url=(env.get("SECRE_COMPOSIO_URL") or COMPOSIO_URL).rstrip("/"),
             puerto=int(env.get("SECRE_PUERTO_ENLACE") or PUERTO_ENLACE),
+            capa=repo / "config" / CAPA,
         )
 
     def hermes_listo(self) -> str | None:
@@ -984,9 +1014,47 @@ def _destino(ent: Entorno, rel: Path) -> Path:
     return ent.env if _es_env(rel) else ent.perfil / rel.parent / nombre
 
 
+def nucleo_fuera(ent: Entorno) -> set[str]:
+    """Las unidades del núcleo que sustituye la capa de la instancia (`nucleo-fuera.txt`)."""
+    if ent.capa is None:
+        return set()
+    try:
+        lineas = (ent.capa / CAPA_FUERA).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return set()
+    return {l.split("#", 1)[0].strip() for l in lineas if l.split("#", 1)[0].strip()}
+
+
+def _unidad_base(rel: Path) -> str:
+    nombre = _sin_sufijo(rel.name)
+    for sufijo in (".service", ".timer"):
+        nombre = nombre.removesuffix(sufijo)
+    return nombre
+
+
 def _plantillas(ent: Entorno) -> list[Path]:
+    fuera = nucleo_fuera(ent)
     return sorted(p.relative_to(ent.plantillas) for p in ent.plantillas.rglob("*")
-                  if p.is_file() and p.name != "README.md" and not p.name.startswith("."))
+                  if p.is_file() and p.name != "README.md" and not p.name.startswith(".")
+                  and not (p.relative_to(ent.plantillas).parts[0] == "systemd"
+                           and _unidad_base(p.relative_to(ent.plantillas)) in fuera))
+
+
+def _capa(ent: Entorno, inst: inst_mod.Instancia) -> str | None:
+    """Lanza el gancho de la capa de la instancia, si la versión lo trae. None, o el error."""
+    gancho = ent.capa / CAPA_GANCHO if ent.capa is not None else None
+    if gancho is None or not gancho.is_file():
+        return None
+    entorno = {"SECRE_REPO": str(ent.repo), "SECRE_PERFIL": str(ent.perfil),
+               "SECRETARIA_RAIZ_ESTADO": str(ent.raiz), "SECRE_HERMES": str(ent.hermes_venv),
+               "SECRE_PYTHON": ent.python, "SECRE_PUERTO_ENLACE": str(ent.puerto),
+               "SECRE_SYSTEMCTL": ent.systemctl, "SECRE_TAILSCALE": ent.tailscale,
+               "SECRE_ZONA": inst.zona, "HOME": str(ent.home)}
+    r = ent.ejecutar_capa([str(gancho)], entorno)
+    if r.codigo != 0:
+        cola = (r.error or r.salida).strip().splitlines()[-3:]
+        return f"La capa de la instancia ({CAPA}/{CAPA_GANCHO}) falla: " + " | ".join(cola)[:400]
+    return None
 
 
 def unidades_previstas(ent: Entorno) -> list[str]:
@@ -1060,6 +1128,10 @@ def servicios(ent: Entorno) -> dict:
     if not ent.env.exists():
         _escribir_env(ent.env, "")
     _enlazar_plugin(ent)
+    # Antes de habilitar las unidades: el gateway arranca ya con el perfil de la instancia.
+    error = _capa(ent, inst)
+    if error:
+        return _paso("servicios", "error", error)
 
     unidades = unidades_previstas(ent)
     error = ent.gestor().instalar(textos_unidades, unidades)

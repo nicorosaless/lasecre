@@ -489,13 +489,14 @@ class Actualizador:
         return {**self.sis.env, "PYTHONPATH": str(vdir), "SECRE_PERFIL": str(self.perfil),
                 "SECRE_HERMES": str(venv), "SECRETARIA_RAIZ_ESTADO": str(self.raiz)}
 
-    def _secre(self, vdir: Path, args: list[str], solo_estatico: bool = False) -> tuple[int, str]:
+    def _secre(self, vdir: Path, args: list[str], solo_estatico: bool = False,
+               timeout: float = 300) -> tuple[int, str]:
         venv = Path(os.path.realpath(vdir / ".hermes"))
         if solo_estatico:
             orden = [str(venv / "bin" / "python"), "-c", "import lasecre.cli, lasecre.setup, lasecre.doctor"]
         else:
             orden = [str(venv / "bin" / "python"), "-m", "lasecre.cli", *args]
-        return self.sis.ejecutar(orden, env=self._env_version(vdir), cwd=vdir, timeout=300)
+        return self.sis.ejecutar(orden, env=self._env_version(vdir), cwd=vdir, timeout=timeout)
 
     def _doctor_errores(self, vdir: Path) -> set[str] | None:
         codigo, salida = self._secre(vdir, ["doctor"])
@@ -520,7 +521,8 @@ class Actualizador:
     # -- cambiar y probar --
 
     def _activar(self, vdir: Path) -> None:
-        codigo, salida = self._secre(vdir, ["setup", "servicios"])
+        # Con la capa de una instancia (config/instancia/servicios) tarda minutos, no segundos.
+        codigo, salida = self._secre(vdir, ["setup", "servicios"], timeout=1800)
         if codigo != 0:
             raise ErrorActualizar("secre setup servicios falla con esta versión")
         self.sis.gestor.reiniciar_tras_cambio(list(UNIDADES))

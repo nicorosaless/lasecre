@@ -72,6 +72,13 @@ Scripts de `scripts/`:
 - `testflight.py <build>` espera hasta 45 minutos a que Apple procese la build. Después crea, si no
   existe, el grupo interno «La persona» con acceso a todas las builds, mete en él al titular de la cuenta
   y comprueba que la build está en el grupo. Los grupos internos no pasan revisión.
+  `LASECRE_TF_GRUPO` cambia el nombre del grupo interno.
+- `testflight.py preparar-revision <nombre> <apellido> <correo> [teléfono]` guarda la
+  descripción beta y el contacto de la revisión. Apple exige el teléfono: sin él se reutiliza
+  el guardado y, si no hay ninguno, solo guarda la descripción y sale con 4.
+- `testflight.py amigos <build> [qué probar]` pone el «qué probar», mete la build en el grupo
+  externo «Amigos» (enlace público) y la manda a la revisión beta. Si falta el contacto, la deja
+  en el grupo sin mandarla y sale con 4.
 - `icono.py` genera `assets/icono.png`: la cara de la secre sobre un fondo crema liso, de 1024 px, en
   RGB y sin texto.
 

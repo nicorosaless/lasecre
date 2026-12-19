@@ -351,44 +351,51 @@ def test_un_codigo_que_pidio_un_agente_no_se_manda(rep, servidor, reloj, tmp_pat
     _nada_en_disco(tmp_path)
 
 
-def test_sin_clave_un_codigo_va_por_telegram_como_hoy_y_no_queda_en_ningun_sitio(
+def test_sin_canal_un_codigo_no_va_a_telegram_ni_queda_en_ningun_sitio(
         tmp_path, servidor, reloj, canal, espejo):
+    """19-12-2026: nada cae a Telegram. Un código sin canal se pierde."""
     rep = repartidor(tmp_path, servidor, reloj, canal, espejo, clave="")
     assert rep.emitir(ev(clave="gmail:c1", grupo="correo", origen="correo", titulo=CODIGO,
-                         resumen="", copiar="88418944")) == "telegram"
-    [envio] = canal.envios
-    assert "88418944" in envio["texto"] and envio["html"] is False
-    assert servidor.recibidos == [] and espejo.notas == []
+                         resumen="", copiar="88418944")) == "sin-clave"
+    assert canal.envios == [] and servidor.recibidos == [] and espejo.notas == []
+    _nada_en_disco(tmp_path)
+
+
+def test_si_el_canal_falla_un_codigo_no_cae_a_telegram(rep, servidor, canal, tmp_path):
+    servidor.caido = True
+    assert rep.emitir(ev(clave="gmail:c1", grupo="correo", origen="correo", titulo=CODIGO,
+                         resumen="", copiar="88418944")) == "no-salio"
+    assert canal.envios == []
     _nada_en_disco(tmp_path)
 
 
 # --- sin clave y Bark caído -------------------------------------------------------------
 
 
-def test_sin_clave_lo_sensible_va_por_telegram_y_lo_demas_no_sale(tmp_path, servidor, reloj,
+def test_sin_canal_nada_va_a_telegram_y_todo_queda_en_la_bandeja(tmp_path, servidor, reloj,
                                                                   canal, espejo):
     rep = repartidor(tmp_path, servidor, reloj, canal, espejo, clave="")
     assert rep.emitir(ev(clave="gmail:p1", grupo="correo", origen="correo", sensible=True,
-                         titulo="laura te escribe")) == "telegram"
+                         titulo="laura te escribe")) == "sin-clave"
     assert rep.emitir(ev()) == "sin-clave"
-    assert servidor.recibidos == [] and len(canal.envios) == 1
-    # Lo que no salió queda apuntado para la secre.
+    assert servidor.recibidos == [] and canal.envios == []
+    # Lo que no salió queda apuntado para la secre y para la Bandeja.
     assert eventos.Libro(tmp_path).por_clave("ci:demo:main:test") is not None
+    assert eventos.Libro(tmp_path).por_clave("gmail:p1") is not None
 
 
-def test_bark_caido_solo_lo_urgente_cae_a_telegram_y_lo_demas_se_reintenta(rep, servidor,
-                                                                          canal, reloj):
+def test_si_el_canal_falla_hasta_lo_urgente_se_reintenta_sin_telegram(rep, servidor, canal,
+                                                                     reloj):
     servidor.caido = True
     assert rep.emitir(ev(clave="agenda:1", grupo="agenda", urgencia="alta",
-                         titulo="entrega de la práctica hoy a las 23:59")) == "telegram"
+                         titulo="entrega de la práctica hoy a las 23:59")) == "pendiente"
     assert rep.emitir(ev()) == "pendiente"
-    assert [e["texto"].splitlines()[0] for e in canal.envios] == [
-        "Entrega de la práctica hoy a las 23:59"]
+    assert canal.envios == []
     servidor.caido = False
     reloj.instante += timedelta(minutes=2)
-    assert rep.reintentar() == 1
-    [push] = servidor.descifrados()
-    assert push["title"] == "CI rojo en demo (main)"
+    assert rep.reintentar() == 2
+    assert {p["title"] for p in servidor.descifrados()} == {
+        "entrega de la práctica hoy a las 23:59", "CI rojo en demo (main)"}
     assert rep.reintentar() == 0
 
 
@@ -427,19 +434,45 @@ def necesito(clave="hilo:mcp:1") -> tarjetas.Tarjeta:
                             estado="pregunta")
 
 
-def test_una_tarjeta_necesito_sale_por_telegram_con_botones_y_una_linea_en_la_sesion(
-        rep, canal, espejo, servidor):
+@pytest.fixture
+def naru(monkeypatch):
+    """La secre emparejada: guarda los avisos genéricos que salen hacia ella."""
+    from lasecre import apns
+
+    salidos = []
+
+    def avisar(raiz, destino, titulo, clave, silencioso=False):
+        salidos.append({"destino": destino, "titulo": titulo, "clave": clave,
+                        "silencioso": silencioso})
+        return naru.acepta
+
+    naru = type("Naru", (), {"salidos": salidos, "acepta": True})
+    monkeypatch.setattr(apns, "avisar_naru", avisar)
+    monkeypatch.setattr(apns, "activo_naru", lambda raiz: True)
+    return naru
+
+
+def test_una_tarjeta_necesito_va_a_la_secre_y_nunca_a_telegram(rep, canal, espejo, servidor,
+                                                               naru):
     assert rep.tarjeta(necesito()) == "enviado"
-    [envio] = canal.envios
-    assert envio["html"] and envio["teclado"]["inline_keyboard"][0][0]["callback_data"] == "s:responder:abc"
-    assert envio["silencioso"] is False
+    assert canal.envios == [] and servidor.recibidos == []
+    assert naru.salidos == [{"destino": "actividad", "titulo": "Un hilo de T3 te necesita",
+                             "clave": "hilo:mcp:1", "silencioso": False}]
     assert len(espejo.notas) == 1 and "migrar tests" in espejo.notas[0]
-    assert rep.tarjeta(necesito()) == "igual" and len(canal.envios) == 1
-    assert servidor.recibidos == []
+    assert rep.tarjeta(necesito()) == "igual" and len(naru.salidos) == 1
+    fila = tarjetas.Libro(rep.raiz).buscar("hilo:mcp:1")
+    assert fila.destino == "app" and not fila.message_id
 
 
-def test_una_necesito_sin_respuesta_en_20_minutos_se_recuerda_por_bark_una_vez(
-        rep, canal, servidor, reloj):
+def test_si_el_aviso_de_la_tarjeta_no_sale_tampoco_va_a_telegram(rep, canal, naru):
+    naru.acepta = False
+    assert rep.tarjeta(necesito()) == "pendiente"
+    assert canal.envios == []
+    assert tarjetas.Libro(rep.raiz).pendientes("necesito", rep.reloj() - timedelta(days=1))
+
+
+def test_una_necesito_sin_respuesta_en_20_minutos_se_recuerda_una_vez(
+        rep, canal, servidor, reloj, naru):
     rep.tarjeta(necesito())
     reloj.instante += timedelta(minutes=19)
     assert rep.recordar() == 0
@@ -447,118 +480,53 @@ def test_una_necesito_sin_respuesta_en_20_minutos_se_recuerda_por_bark_una_vez(
     assert rep.recordar() == 1 and rep.recordar() == 0
     [push] = servidor.descifrados()
     assert push["level"] == "timeSensitive" and push["group"] == "t3"
-    assert push["url"] == f"https://t.me/{BOT}"
+    assert push["title"] == "Te espero: migrar tests"
+    assert "t.me" not in push.get("url", "") and canal.envios == []
     # Resuelta la tarjeta, el recordatorio se borra.
     tarjetas.Libro(rep.raiz).resolver("hilo:mcp:1")
     rep.recordar()
     assert servidor.recibidos[-1] == {"id": push["id"], "delete": "1"}
 
 
-def test_el_buenos_dias_es_corto_sin_de_anoche_y_queda_en_la_sesion(rep, canal, espejo, reloj):
+def _saludos(rep):
+    from lasecre import chat_app
+
+    return [e["texto"] for e in chat_app.DiarioChat(rep.raiz).desde(0)]
+
+
+def test_el_buenos_dias_va_al_chat_de_la_secre_y_nunca_a_telegram(rep, canal, espejo, reloj,
+                                                                  naru):
     rep.tarjeta(necesito())
     reloj.instante = datetime(2026, 11, 24, 7, 0, tzinfo=timezone.utc)
-    rep.buenos_dias("**Hoy:** 10:00 · BD\n**Plazos:** entrega de IA mañana")
-    envio = canal.envios[-1]
-    assert envio["texto"].startswith("Buenos días, martes 24")
-    assert "BD" in envio["texto"] and "De anoche" not in envio["texto"]
-    assert "1 cosa te espera" in envio["texto"]
+    assert rep.buenos_dias("**Hoy:** 10:00 · BD\n**Plazos:** entrega de IA mañana") \
+        == "saludo-20261124"
+    assert canal.envios == []
+    [texto] = _saludos(rep)
+    assert "BD" in texto and "De anoche" not in texto and texto.endswith("1 cosa te espera")
+    assert naru.salidos[-1]["destino"] == "chat" and naru.salidos[-1]["clave"] == "saludo-20261124"
     assert "entrega de IA" in espejo.notas[-1]
 
 
-def test_un_buenos_dias_nuevo_borra_el_anterior(rep, canal, reloj):
-    reloj.instante = datetime(2026, 11, 24, 7, 0, tzinfo=timezone.utc)
-    rep.buenos_dias("**Hoy:** nada")
-    primero = canal.envios[-1]["id"]
-    reloj.instante += timedelta(days=1)
-    rep.buenos_dias("**Hoy:** BD")
-    assert canal.borrados == [primero]
+def test_si_el_aviso_del_buenos_dias_no_sale_queda_en_el_chat_sin_telegram(rep, canal, naru):
+    naru.acepta = False
+    texto = "Hoy MML.\n[[burbuja]]\nY de paso, el plan."
+    assert rep.buenos_dias(texto).startswith("saludo-")
+    assert canal.envios == []
+    assert _saludos(rep) == ["Hoy MML.\n\nY de paso, el plan."]
 
 
-
-def test_el_buenos_dias_v2_sale_en_burbujas_con_la_marca(rep, canal, espejo, reloj):
-    """Buenos días v2 (2026-12-07): el modelo separa las burbujas con
-    [[burbuja]]. La primera lleva la cabecera ☀️ y las demás salen solas,
-    con pausa. El «✋» va al final. Sin marca, todo sigue en un mensaje."""
-    pausas = []
-    rep.dormir = pausas.append
-    reloj.instante = datetime(2026, 12, 6, 8, 0, tzinfo=timezone.utc)
-    rep.tarjeta(necesito())
-    reloj.instante += timedelta(minutes=30)
-    antes = len(canal.envios)
-    rep.buenos_dias("Hoy lo único con hora es MML de 10 a 12.\n[[burbuja]]\n"
-                    "Lo de Bending Spoons lleva 20 días vencido. ¿Lo borro?\n[[burbuja]]\n"
-                    "Y de paso: te he hecho el plan de la semana. ¿Te lo meto en el calendario?")
-    nuevos = canal.envios[antes:]
-    assert len(nuevos) == 3 and len(pausas) == 2
-    assert nuevos[0]["texto"].startswith("Buenos días, domingo 6")
-    assert "MML de 10 a 12" in nuevos[0]["texto"] and "Bending" not in nuevos[0]["texto"]
-    assert nuevos[1]["texto"].startswith("Lo de Bending Spoons")
-    assert "[[burbuja]]" not in "".join(e["texto"] for e in nuevos)
-    assert nuevos[2]["texto"].endswith("1 cosa te espera")
-    assert "Bending Spoons" in espejo.notas[-1] and "[[burbuja]]" not in espejo.notas[-1]
-    # Al día siguiente se borran las tres.
-    reloj.instante += timedelta(days=1)
-    rep.buenos_dias("**Hoy:** BD")
-    assert sorted(canal.borrados) == sorted(e["id"] for e in nuevos)
-
-def test_entre_burbujas_del_buenos_dias_sale_escribiendo(rep, canal, reloj):
-    """Fase E: sin esto, en la pausa entre burbujas no se ve nada."""
-    orden = []
-    rep.dormir = lambda _s: orden.append("pausa")
-    canal_enviar = canal.enviar
-
-    def enviar(*a, **k):
-        orden.append("mensaje")
-        return canal_enviar(*a, **k)
-
-    canal.enviar = enviar
-    canal.escribiendo = lambda destino: orden.append("escribiendo")
-    rep.buenos_dias("Hoy MML.\n[[burbuja]]\nY de paso, el plan.")
-    assert orden == ["mensaje", "escribiendo", "pausa", "mensaje"]
-
-
-def test_el_buenos_dias_cuenta_lo_que_hizo_de_noche_sin_avisar(rep, canal, reloj, tmp_path):
-    """Fase E: la cita va al final, después de las burbujas, sin sonar, y se
-    borra con ellas al día siguiente."""
-    from lasecre import pasadas
-
-    rep.dormir = lambda _s: None
-    reloj.instante = datetime(2026, 12, 7, 7, 0, tzinfo=timezone.utc)
-    for horas, cron in ((5, "correo-importante"), (3, "repaso-cruzado")):
-        cuando = reloj.instante - timedelta(hours=horas)
-        pasadas.apuntar(tmp_path, cron=cron, inicio=cuando, fin=cuando, pasos=["miro tu correo"],
-                        fallos=0, resultado="callado", aviso=False)
-    rep.buenos_dias("Hoy MML.\n[[burbuja]]\nY de paso, el plan.")
-    mensajes = [e for e in canal.envios if e.get("texto")]
-    cita = mensajes[-1]
-    assert cita["texto"].startswith("<blockquote expandable>Esta noche he hecho 2 cosas")
-    assert cita["html"] is True and cita["silencioso"] is True
-    assert mensajes[-2]["texto"].startswith("Y de paso")
-    reloj.instante += timedelta(days=1)
-    rep.buenos_dias("Hoy BD.")
-    assert cita["id"] in canal.borrados
-
-
-def test_sin_pasadas_calladas_no_hay_cita(rep, canal, reloj):
-    rep.dormir = lambda _s: None
-    rep.buenos_dias("Hoy MML.")
-    assert not any("sin avisarte" in e.get("texto", "") for e in canal.envios)
-
-
-def test_el_buenos_dias_no_ensena_la_linea_siguiente(rep, canal, espejo, reloj):
+def test_el_buenos_dias_no_ensena_la_marca_de_burbuja_ni_la_linea_siguiente(rep, espejo, reloj,
+                                                                            naru):
     """El SOUL cierra a veces con «SIGUIENTE: A | B». En la conversación el
-    plugin la quita, pero el buenos días no pasa por ahí: sin esto, la persona la
-    vería tal cual (cata del buenos días, 2026-12-07)."""
-    rep.dormir = lambda _s: None
+    plugin la quita, pero el buenos días no pasa por ahí."""
     for texto in ("Hoy MML de 10 a 12.\n[[burbuja]]\n¿Te pongo el plan en el calendario?\n"
                   "SIGUIENTE: Ponlos en el calendario | Ajusta el plan",
                   "Hoy MML de 10 a 12. ¿Te pongo el plan?\nSIGUIENTE: Sí | No"):
         reloj.instante += timedelta(days=1)
-        antes = len(canal.envios)
         rep.buenos_dias(texto)
-        enviado = "".join(e["texto"] for e in canal.envios[antes:])
+        enviado = _saludos(rep)[-1]
         assert "SIGUIENTE" not in enviado and "Ajusta el plan" not in enviado
-        assert "MML de 10 a 12" in enviado
+        assert "[[burbuja]]" not in enviado and "MML de 10 a 12" in enviado
         assert "SIGUIENTE" not in espejo.notas[-1]
 
 
@@ -595,12 +563,15 @@ def test_un_esquema_raro_de_app_no_se_usa(tmp_path):
 # --- canal por grupo (plan-avisos-app, contrato-apns) -------------------------------------
 
 
-def test_ajustes_sin_canal_es_bark_como_siempre(tmp_path):
+def test_ajustes_sin_canal_es_la_app(tmp_path):
+    """19-12-2026: todos los avisos por La secre. Una instalación nueva no
+    tiene `avisos.toml` y no debe caer a Bark."""
     ruta = tmp_path / "avisos.toml"
     ruta.write_text('chat = "1"\n')
     ajustes = Ajustes.leer(ruta)
-    assert (ajustes.canal, ajustes.canales, ajustes.agrupar) == ("bark", (), "todo")
-    assert not ajustes.usa_app and not Ajustes().usa_app
+    assert (ajustes.canal, ajustes.canales, ajustes.agrupar) == ("app", (), "todo")
+    assert ajustes.usa_app and Ajustes().usa_app
+    assert Ajustes.leer(tmp_path / "no-existe.toml").canal == "app"
 
 
 def test_ajustes_lee_canal_canales_y_agrupar(tmp_path):
@@ -611,15 +582,15 @@ def test_ajustes_lee_canal_canales_y_agrupar(tmp_path):
     assert dict(ajustes.canales) == {"caja": "app", "ci": "bark"} and ajustes.usa_app
 
 
-def test_ajustes_un_canal_viejo_o_raro_vale_bark(tmp_path):
+def test_ajustes_un_canal_viejo_o_raro_vale_la_app(tmp_path):
     ruta = tmp_path / "avisos.toml"
     ruta.write_text('canal = "temas"\nagrupar = 3\n[canales]\nci = "app"\nnoexiste = "app"\n'
                     'caja = "paloma"\n')
     ajustes = Ajustes.leer(ruta)
-    assert ajustes.canal == "bark" and ajustes.agrupar == "todo"
+    assert ajustes.canal == "app" and ajustes.agrupar == "todo"
     assert dict(ajustes.canales) == {"ci": "app"}
     ruta.write_text('canal = ["app"]\ncanales = "app"\n')
-    assert not Ajustes.leer(ruta).usa_app
+    assert Ajustes.leer(ruta).canal == "app"
 
 
 def test_el_push_lleva_el_short_id_del_aviso(rep, servidor):
@@ -638,17 +609,3 @@ def test_resolver_lo_cierra_en_local_y_lo_borra_de_bark(rep, servidor):
     assert rep.resolver("zzzzzzzz") is None
 
 
-def test_saludo_naru_persiste_una_vez_y_telegram_respalda(rep, canal, monkeypatch):
-    from lasecre import apns, chat_app
-
-    monkeypatch.setattr(apns, "activo_naru", lambda raiz: True)
-    monkeypatch.setattr(apns, "avisar_naru", lambda *a, **k: True)
-    texto = "Hoy MML.\n[[burbuja]]\nY de paso, el plan."
-    assert rep.buenos_dias(texto).startswith("saludo-")
-    assert not canal.envios
-    monkeypatch.setattr(apns, "avisar_naru", lambda *a, **k: False)
-    rep.dormir = lambda _: None
-    rep.buenos_dias(texto)
-    assert len(canal.envios) == 2
-    eventos = chat_app.DiarioChat(rep.raiz).desde(0)
-    assert [e["texto"] for e in eventos] == ["Hoy MML.\n\nY de paso, el plan."]

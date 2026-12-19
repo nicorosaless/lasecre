@@ -54,23 +54,34 @@ def _modulo():
 
 
 class BotConTarjetas(BotFalso):
+    """El bot de Telegram (no debe recibir nada) y el puente de La secre, que
+    apunta lo que publica: la tarjeta va al diario y el token, solo al bus."""
+
     def __init__(self):
         super().__init__()
         self.tarjetas: list[tuple[str, dict]] = []
+        self.publicado: list[tuple[str, dict]] = []
 
     def enviar_tarjeta(self, texto, teclado, silencioso=False, html=True):
         self.tarjetas.append((texto, teclado))
         return len(self.tarjetas)
 
+    def publicar(self, tipo, datos):
+        self.publicado.append((tipo, datos))
+        return {"ok": True, "conectados": 1}
+
+    def tarjeta_app(self) -> dict:
+        return [d for t, d in self.publicado if t == "tarjeta"][-1]
+
     def token(self, plazo=5.0) -> str:
         limite = time.monotonic() + plazo
         while time.monotonic() < limite:
-            if self.tarjetas:
-                url = self.tarjetas[-1][1]["inline_keyboard"][0][0]["url"]
-                assert url.startswith(BASE + "/s/")
-                return urlsplit(url).path.rsplit("/", 1)[1]
+            secretos = [d for t, d in self.publicado if t == "secreto"]
+            if secretos:
+                assert self.tarjetas == [], "la cajita no va a Telegram"
+                return secretos[-1]["token"]
             time.sleep(0.01)
-        raise AssertionError("no salió la tarjeta de la cajita")
+        raise AssertionError("no salió la cajita a La secre")
 
 
 @pytest.fixture
@@ -107,6 +118,7 @@ def servicio(tmp_path, bot, reloj, monkeypatch):
     rutas = Rutas(raiz_estado=tmp_path / "estado")
     with Servicio(rutas, driver=driver, telegram=bot, reloj=reloj.ahora, propietario=7,
                   intervalo_s=0.01) as s:
+        s.publicar_en_app = bot.publicar
         yield s
 
 
@@ -177,8 +189,8 @@ def test_get_y_post_archivo_de_punta_a_punta(servicio, servidor, bot, tmp_path, 
         campos=[{"nombre": "api_key", "etiqueta": "Clave de API"},
                 {"nombre": "otp", "etiqueta": "Código SMS", "otp": True, "numerico": True}]))
     token = bot.token()
-    texto, _ = bot.tarjetas[-1]
-    assert token not in texto and "cajita segura" in texto
+    tarjeta = bot.tarjeta_app()
+    assert token not in json.dumps(tarjeta) and "API de Ejemplo" in tarjeta["payload"]["texto"]
 
     codigo, cab, html = pedir(servidor, "GET", f"/s/{token}")
     assert codigo == 200
@@ -365,6 +377,9 @@ def test_sin_url_configurada_la_cajita_esta_apagada(tmp_path, monkeypatch):
     """Bench, el martes 15 de diciembre de 2026: sin `SECRETARIA_CAJITA_URL` caía en el host
     de la caja del autor. Ahora sin configuración no hay cajita."""
     monkeypatch.delenv("SECRETARIA_CAJITA_URL", raising=False)
+    # Sin raíz explícita mira la del entorno: aquí una vacía, no la instancia de quien
+    # corre los tests (en la caja del autor, la suya ya tiene URL desde el corte).
+    monkeypatch.setenv("SECRETARIA_RAIZ_ESTADO", str(tmp_path / "estado"))
     assert cajita.url_base(tmp_path) == ""
     assert cajita.url_base() == "" or not re.search(r"tail[0-9a-f]{6}(?![0-9a-z])", cajita.url_base())
     assert not hasattr(cajita, "URL_BASE")
@@ -388,15 +403,15 @@ def test_un_instancia_toml_roto_apaga_la_cajita_sin_romper(tmp_path, monkeypatch
     assert cajita.url_base(tmp_path) == ""
 
 
-def test_pedir_secreto_sin_url_lo_dice_al_momento_y_no_espera(servicio, bot, monkeypatch):
+def test_pedir_secreto_sin_url_va_igual_a_la_secre(servicio, bot, monkeypatch):
+    """La URL de la cajita solo hacía falta para el enlace de Telegram: la
+    cajita va a La secre (19-12-2026) y el token, por el bus."""
     monkeypatch.delenv("SECRETARIA_CAJITA_URL", raising=False)
-    antes = time.monotonic()
-    salida = servicio.pedir_secreto("clave de la API", "para el informe", "archivo", ttl_s=60)
-    assert time.monotonic() - antes < 5
-    assert salida["ok"] is False and salida["estado"] == "sin_cajita", salida
-    assert "instancia.toml" in salida["motivo"] and "SECRETARIA_CAJITA_URL" in salida["motivo"]
+    salida = servicio.pedir_secreto("clave de la API", "para el informe", "archivo", ttl_s=60,
+                                    esperar=False)
+    assert salida["ok"] is True and salida["estado"] == "pendiente", salida
+    assert [t for t, _ in bot.publicado] == ["tarjeta", "secreto"]
     assert bot.tarjetas == []
-    assert not list(servicio._cajitas().raiz.glob("p-*.json"))
 
 
 def test_una_variable_vacia_deja_ver_la_de_instancia_toml(tmp_path, monkeypatch):

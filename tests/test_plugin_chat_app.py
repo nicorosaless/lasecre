@@ -676,44 +676,25 @@ def test_una_aprobacion_en_un_turno_de_la_app_va_solo_a_la_app(secretaria, aviso
     assert "Contéstame" not in tarjeta["payload"]["texto"]
     assert tarjeta["payload"]["texto"].rstrip().endswith("?")
     assert aviso.telegram.enviados == []
-    assert [seg for seg, _ in aviso.programador.pendientes] == [45]
+    assert aviso.programador.pendientes == []  # ni respaldo a Telegram (19-12-2026)
     # El «vale» por Telegram sigue valiendo: el clarify está.
     assert clarify.registrados
 
 
-def test_sin_la_app_conectada_la_aprobacion_cae_tambien_a_telegram(secretaria, aviso, puente,
-                                                                   clarify):
+def test_sin_la_app_conectada_la_aprobacion_queda_en_el_diario_y_no_va_a_telegram(
+        secretaria, aviso, puente, clarify):
     puente.conectados = 0
     s = aprobacion(secretaria)
-    secretaria._avisar(s, aviso.sesion)
+    assert secretaria._avisar(s, aviso.sesion) is not None
     assert len(puente.de("tarjeta")) == 1
-    assert len(aviso.telegram.enviados) == 1
-    assert aviso.programador.pendientes == []
+    assert aviso.telegram.enviados == [] and aviso.programador.pendientes == []
 
 
-def test_si_el_puente_falla_la_aprobacion_va_a_telegram_al_momento(secretaria, aviso, puente,
-                                                                   clarify):
+def test_si_el_puente_falla_la_aprobacion_no_va_a_telegram(secretaria, aviso, puente, clarify):
     puente.cae = True
     s = aprobacion(secretaria)
-    secretaria._avisar(s, aviso.sesion)
-    assert len(aviso.telegram.enviados) == 1
-
-
-def test_al_vencer_la_espera_sin_respuesta_cae_a_telegram(secretaria, aviso, puente, clarify):
-    s = aprobacion(secretaria)
-    secretaria._avisar(s, aviso.sesion)
-    [(_, respaldo)] = aviso.programador.pendientes
-    respaldo()
-    assert len(aviso.telegram.enviados) == 1
-
-
-def test_si_ya_se_contesto_desde_la_app_no_cae_a_telegram(secretaria, aviso, puente, clarify):
-    s = aprobacion(secretaria)
-    secretaria._avisar(s, aviso.sesion)
-    secretaria.almacen.resolver_si_viva(s.id, EstadoSolicitud.CONCEDIDA, ahora_utc())
-    [(_, respaldo)] = aviso.programador.pendientes
-    respaldo()
-    assert aviso.telegram.enviados == []
+    assert secretaria._avisar(s, aviso.sesion) is None
+    assert aviso.telegram.enviados == [] and not clarify.registrados
 
 
 def test_un_dato_pedido_manda_el_token_solo_por_el_bus(secretaria, aviso, puente, clarify,
@@ -964,7 +945,7 @@ def test_el_instalador_crea_la_ruta_chat_app_una_sola_vez(tmp_path):
     assert "ruta_webhook compartido" in script
 
 
-def test_naru_recibe_aprobaciones_al_reiniciar_y_telegram_respalda_si_falla_push(
+def test_naru_recibe_aprobaciones_al_reiniciar_sin_telegram_aunque_falle_el_push(
         secretaria, aviso, puente, app, monkeypatch, clarify):
     from lasecre import apns
     puente.conectados = 0
@@ -975,12 +956,12 @@ def test_naru_recibe_aprobaciones_al_reiniciar_y_telegram_respalda_si_falla_push
     monkeypatch.setattr(apns, "avisar_naru", lambda *args: avisados.append(args) or True)
     s = aprobacion(secretaria)
     assert secretaria._avisar(s, aviso.sesion)
-    assert not aviso.telegram.enviados
     assert len(avisados) == 1 and avisados[0][1] == "chat"
-    assert [seg for seg, _ in aviso.programador.pendientes] == [45]
+    # Sin push, la aprobación sigue en el diario de La secre: nada a Telegram.
     monkeypatch.setattr(apns, "avisar_naru", lambda *args: False)
-    secretaria._avisar(aprobacion(secretaria), aviso.sesion)
-    assert len(aviso.telegram.enviados) == 1
+    assert secretaria._avisar(aprobacion(secretaria), aviso.sesion)
+    assert aviso.telegram.enviados == [] and aviso.programador.pendientes == []
+    assert len(puente.de("tarjeta")) == 2
 
 
 def test_naru_puede_pedir_aprobacion_sin_sesion_del_bot(secretaria, app, puente, monkeypatch):
@@ -1019,7 +1000,7 @@ def test_sin_adaptador_telegram_naru_recibe_turno_y_respuesta(
 
 
 @pytest.mark.parametrize("tipo,plazo", [(TipoSolicitud.APROBACION, 120), (TipoSolicitud.DOSFA, 300)])
-def test_push_con_sse_suspendido_y_respaldo_antes_del_plazo(
+def test_push_con_sse_suspendido_y_sin_respaldo_en_telegram(
         modulo, secretaria, aviso, monkeypatch, clarify, tipo, plazo):
     from lasecre import apns
     avisos = []
@@ -1030,10 +1011,25 @@ def test_push_con_sse_suspendido_y_respaldo_antes_del_plazo(
         accion=Accion.ENVIAR if tipo == TipoSolicitud.APROBACION else None)
     assert secretaria._avisar(s, aviso.sesion)
     assert len(avisos) == 1
-    [(seg, recordar)] = aviso.programador.pendientes
-    assert 0 < seg <= min(45, plazo/3)
-    recordar()
-    assert len(aviso.telegram.enviados) == 1
+    assert aviso.programador.pendientes == [] and aviso.telegram.enviados == []
+
+
+def test_un_dato_recuperable_sigue_pendiente_aunque_no_salga_el_push(
+        modulo, secretaria, aviso, puente, monkeypatch, clarify):
+    """Con la clave de La secre, la cajita se recupera al reabrir la app."""
+    from lasecre import apns
+    puente.conectados = 0
+    monkeypatch.setattr(apns, "activo_naru", lambda _: True)
+    monkeypatch.setattr(apns, "avisar_naru", lambda *a: False)
+    monkeypatch.setattr(modulo, "secreto_chat_app", lambda: b"x"*32)
+    s = secretaria.almacen.crear_solicitud(TipoSolicitud.DOSFA, "Ensayo", DUENO, ahora_utc(),
+                                           timeout_s=300)
+    assert secretaria._avisar(s, aviso.sesion)
+    [tarjeta] = puente.de("tarjeta")
+    ficha = cajita.Cajitas(cajita.raiz_de(secretaria.rutas.raiz_estado)).por_id(
+        tarjeta["payload"]["cajita_id"])
+    assert ficha is not None and ficha.estado == "pendiente"
+    assert aviso.telegram.enviados == []
 
 
 def test_respuesta_con_sse_suspendido_tambien_avisa(app, pushes, telegram, monkeypatch):

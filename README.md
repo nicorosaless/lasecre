@@ -16,7 +16,8 @@ Está hecha sobre [Hermes Agent](https://github.com/NousResearch/hermes-agent).
   sin abrirlo a internet. En Linux, el instalador lo pone si falta. En un Mac,
   instala antes [la app de Tailscale](https://tailscale.com/download/mac) y
   entra con tu cuenta.
-- Un iPhone con la app La secre.
+- Un iPhone con la app La secre: instálala desde
+  [TestFlight](https://testflight.apple.com/join/sJ5nQHCr).
 - El modelo: tu cuenta de ChatGPT, o una clave de API de un proveedor
   (Anthropic, Gemini, OpenRouter, OpenAI, DeepSeek…).
 - Para el correo y el calendario, una cuenta propia en

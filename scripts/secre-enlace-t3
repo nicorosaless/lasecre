@@ -923,7 +923,8 @@ def aprobacion(id_: str, deshacer: bool, datos, aprobador, cola, dispositivo=Non
 
 
 def recuperar_cajitas(diario, entorno, clave):
-    """Solo fichas de Naru que aún están pendientes. El token solo viaja por SSE."""
+    """Solo fichas de Naru que aún están pendientes: las de una espera viva y
+    las sueltas de `pedir_secreto` sin usar. El token solo viaja por SSE."""
     from lasecre import cajita
 
     if not clave:
@@ -937,8 +938,11 @@ def recuperar_cajitas(diario, entorno, clave):
             ficha = entorno.cajitas.abrir(token, entorno.reloj())
         except cajita.CajitaError:
             continue
-        if not ficha.solicitud_id or ficha.solicitud_id != p.get("solicitud_id") or not entorno.solicitud_viva(ficha.solicitud_id):
-            continue
+        if ficha.solicitud_id:
+            if ficha.solicitud_id != p.get("solicitud_id") or not entorno.solicitud_viva(ficha.solicitud_id):
+                continue
+        elif p.get("solicitud_id"):
+            continue  # una cajita suelta (`pedir_secreto`) vale mientras esté sin usar
         yield {"token": token, "cajita_id": ficha.id, "solicitud_id": ficha.solicitud_id,
                "caduca_en": ficha.caduca_en.isoformat(), "host": ficha.host,
                "campos": cajita.campos_publicos(ficha), "etiqueta": ficha.etiqueta, "turno": p.get("turno", "")}

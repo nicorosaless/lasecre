@@ -4,11 +4,11 @@ Decidido con la persona el 2026-11-24 (`docs/plan-secre-bark/plan.md`), en lugar
 las cuatro generaciones de reglas que había aquí (temas, tope, resúmenes,
 tarjetas en el chat):
 
-1. **Telegram es para hablar.** Solo van ahí la conversación, las tarjetas
-   `necesito` con botones (`Repartidor.tarjeta`: aprobaciones de la secre,
-   preguntas de hilos de T3) y el buenos días
-   (`Repartidor.buenos_dias`). Una `necesito` sin respuesta en 20 minutos se
-   recuerda por Bark (`Repartidor.recordar`).
+1. **Telegram es solo para hablar.** Desde el 19-12-2026 ningún aviso sale
+   por Telegram, ni de respaldo: las tarjetas `necesito` de los hilos de T3
+   (`Repartidor.tarjeta`) y el buenos días (`Repartidor.buenos_dias`) van a
+   La secre. Una `necesito` sin respuesta en 20 minutos se recuerda
+   (`Repartidor.recordar`).
 2. **Todo lo demás es un evento** (`lasecre.eventos.Evento`) y va a Bark
    (`Repartidor.emitir`), cifrado (`lasecre.bark`). El productor nunca
    elige canal ni nivel. El repartidor decide:
@@ -26,11 +26,11 @@ tarjetas en el chat):
      no se mandan; si no, van a Bark `correo` con `copy`, `ttl=900` e
      `isArchive=0`. Nunca se guardan: ni en `eventos.sqlite3`, ni en la
      sesión de Hermes, ni en un log;
-   - **sin clave de cifrado**, lo sensible (correo, códigos, logins) va por
-     Telegram en texto llano, por la Bot API y sin espejo en la sesión, como
-     antes; lo demás se queda apuntado y no sale (punto 6);
-   - **si Bark falla**, solo lo urgente cae a Telegram; lo demás se marca y
-     se reintenta (`Repartidor.reintentar`, cada pasada del timer de hilos).
+   - **sin canal** (La secre sin emparejar), el aviso se queda apuntado en
+     la Bandeja y no sale; un código, que nunca se guarda, se pierde;
+   - **si el canal falla**, el aviso se marca y se reintenta
+     (`Repartidor.reintentar`, cada pasada del timer de hilos). Nada cae a
+     Telegram.
 
 3. **Sin tope diario, sin resúmenes de 13:00 y 20:00, sin cola**: el
    historial de Bark por grupos es el resumen.
@@ -69,7 +69,8 @@ HORA_SILENCIO = 23
 HORA_DESPERTAR = 8
 
 FICHERO_AJUSTES = "avisos.toml"
-FICHERO_BUENOS_DIAS = "resumen-anterior.json"
+# El `destino` de las tarjetas que esperan a la persona en La secre (`Repartidor.tarjeta`).
+DESTINO_APP = "app"
 FICHERO_RECORDADOS = "necesito-recordados.json"
 # Una tarjeta `necesito` sin respuesta en este rato se recuerda por Bark.
 RECORDAR_TRAS = timedelta(minutes=20)
@@ -203,8 +204,9 @@ class Ajustes:
     `canal` (`bark`, `ambos` o `app`), la tabla `[canales]` (lo mismo por
     grupo) y `agrupar` (`todo` o `grupo`) eligen por dónde salen los avisos
     (`lasecre.canales.CanalEnrutado`, contrato en
-    `docs/plan-avisos-app/contrato-apns.md`). Un valor que no sea uno de
-    esos, como el `canal` de los temas de antes, vale `bark`: lo de siempre.
+    `docs/plan-avisos-app/contrato-apns.md`). Sin `canal`, o con un valor
+    que no sea uno de esos, vale `app`: todos los avisos van a La secre
+    (19-12-2026). Bark solo si se pide a propósito.
 
     `[niveles]` (grupo → uno de `NIVELES`; solo se guardan los que no son
     `auto`) y `[silencio]` (`activo`, `inicio`, `fin`: la noche) los cambia
@@ -220,7 +222,7 @@ class Ajustes:
     app_iphone: str = ""
     siguientes: bool = True
     aprobar_con_botones: bool = True
-    canal: str = "bark"
+    canal: str = "app"
     canales: tuple[tuple[str, str], ...] = ()
     agrupar: str = "todo"
     niveles: tuple[tuple[str, str], ...] = ()
@@ -266,7 +268,7 @@ class Ajustes:
         from lasecre.eventos import GRUPOS
 
         modos = ("bark", "ambos", "app")
-        canal = datos.get("canal") if datos.get("canal") in modos else "bark"
+        canal = datos.get("canal") if datos.get("canal") in modos else "app"
         crudos = datos.get("canales") if isinstance(datos.get("canales"), dict) else {}
         canales = tuple(sorted((g, m) for g, m in crudos.items() if g in GRUPOS and m in modos))
         agrupar = datos.get("agrupar") if datos.get("agrupar") in ("todo", "grupo") else "todo"
@@ -757,7 +759,9 @@ def sin_push(evento: "Evento", ajustes: Ajustes | None = None) -> bool:
 
 
 class Repartidor:
-    """`emitir(evento)` para Bark; `tarjeta`, `buenos_dias` y `recordar` para Telegram."""
+    """`emitir(evento)` reparte un aviso; `tarjeta`, `buenos_dias` y `recordar`,
+    lo que espera a la persona y el saludo. Todo hacia La secre: Telegram (`canal`)
+    solo se usa para reflejar en la sesión de la conversación."""
 
     def __init__(self, raiz: Path, reloj: Reloj | None = None, bark=None,
                  telegram: "Canal | None" = None, reflejo: Reflejo | None = None,
@@ -782,8 +786,6 @@ class Repartidor:
             bark = self._enrutado(ajustes or Ajustes.leer())
         self.bark = bark if bark is not None else barks.Bark()
         self.reflejo = reflejo or hermes_reflejar
-        # Pausa entre las burbujas del buenos días v2 (los tests la cambian).
-        self.dormir: Callable[[float], None] = __import__("time").sleep
         self._bot = bot
         self._reglas = reglas
         self._esperas = esperas
@@ -860,13 +862,13 @@ class Repartidor:
     def emitir(self, evento: "Evento") -> str:
         """Reparte un evento. Devuelve qué pasó:
 
-        `enviado` (aviso nuevo en Bark), `editado` (repetido: misma
-        notificación, «×N»), `borrado` (resuelto), `nada` (resuelto de algo
-        que no salió), `silenciado` (una regla), `solo-app` (su grupo está en
-        «Solo en la app»: queda en el libro, sin notificación), `recogido` (un
-        código que espera un agente), `login-esperado`, `telegram` (sin clave
-        o con Bark caído, por Telegram), `sin-clave` (apuntado, no sale) o
-        `pendiente` (Bark falló; se reintenta).
+        `enviado` (aviso nuevo), `editado` (repetido: misma notificación,
+        «×N»), `borrado` (resuelto), `nada` (resuelto de algo que no salió),
+        `silenciado` (una regla), `solo-app` (su grupo está en «Solo en la
+        app»: queda en el libro, sin notificación), `recogido` (un código que
+        espera un agente), `login-esperado`, `sin-clave` (sin canal: queda en
+        la Bandeja, no sale), `pendiente` (el canal falló; se reintenta) o
+        `no-salio` (un código que no salió: nunca se guarda).
         """
         from lasecre import bark as barks
         from lasecre import esperas as esperas_mod
@@ -916,18 +918,12 @@ class Repartidor:
         if not self.bark.disponible:
             if reservado_nuevo:
                 presupuesto.liberar(self.raiz, ahora, fila.clave)
-            if evento.sensible or evento.grupo == "correo" or login_raro:
-                return self._a_telegram(evento)
             return "sin-clave"
         try:
             self.bark.enviar(push)
         except barks.BarkError:
             if reservado_nuevo:
                 presupuesto.liberar(self.raiz, ahora, fila.clave)
-            # Solo lo urgente, y solo la primera vez: un repetido espera.
-            if fila.veces == 1 and (push["level"] == URGENTE
-                                    or evento.urgencia in ("alta", "critica")):
-                return self._a_telegram(evento)
             self.libro.marcar(fila.short_id, pendiente=True)
             return "pendiente"
         self.libro.marcar(fila.short_id, enviado=True, pendiente=False,
@@ -944,8 +940,8 @@ class Repartidor:
                            app=(ajustes if ajustes is not None else Ajustes.leer()).app_iphone)
 
     def _codigo(self, evento: "Evento", ahora: datetime, ajustes: Ajustes | None = None) -> str:
-        """Punto 7: lo recoge el agente que lo espera o va a Bark `correo` con
-        `copy`. Nunca se guarda en ningún sitio."""
+        """Punto 7: lo recoge el agente que lo espera o va a `correo` con
+        `copy`. Nunca se guarda en ningún sitio: si no sale, se pierde."""
         from lasecre import bark as barks
         from lasecre import pushes
 
@@ -954,13 +950,13 @@ class Repartidor:
             return "recogido"
         evento = replace(evento, grupo="correo", url_externa="")
         if not self.bark.disponible:
-            return self._a_telegram(evento)
+            return "sin-clave"
         push = pushes.push(evento, id_=barks.id_de(f"codigo:{evento.clave}"),
                            nivel=nivel(evento, ahora, ajustes=ajustes), bot=self.bot)
         try:
             self.bark.enviar(push)
         except barks.BarkError:
-            return self._a_telegram(evento)
+            return "no-salio"
         return "enviado"
 
     def _borrar(self, fila: "Fila") -> str:
@@ -1001,17 +997,6 @@ class Repartidor:
                     app.borrar(fila.bark_id or barks.id_de(fila.clave))
         return resultado
 
-    def _a_telegram(self, evento: "Evento") -> str:
-        """El aviso en texto llano por la Bot API, sin espejo en la sesión de
-        Hermes (así un código no llega nunca a `state.db`)."""
-        from lasecre import pushes
-
-        try:
-            self.canal.enviar(self.destino(), pushes.texto_telegram(evento), None, False, False)
-        except Exception:  # noqa: BLE001 — ni Bark ni Telegram: queda apuntado
-            return "pendiente"
-        return "telegram"
-
     def reintentar(self) -> int:
         """Vuelve a mandar lo que Bark no aceptó en las últimas 6 horas.
         Devuelve cuántos han salido."""
@@ -1041,13 +1026,15 @@ class Repartidor:
     # --- Telegram: tarjetas `necesito` y buenos días ---------------------------
 
     def tarjeta(self, tarjeta: "Tarjeta", suena: bool = True) -> str:
-        """Manda o edita una tarjeta (`necesito`, `caso`): `enviado`, `editado`
-        o `igual`. De noche sale en silencio. Lo que suena deja su cabecera en
-        la sesión de la conversación: si la persona contesta, la secre sabe de qué
-        le habla. Lanza si Telegram no la acepta."""
+        """Una tarjeta que espera a la persona (la `necesito` de un hilo de T3) va a
+        La secre: queda apuntada y sale un aviso genérico hacia Actividad.
+        Nunca a Telegram (19-12-2026). De noche, sin sonar. Lo que suena
+        deja su cabecera en la sesión de la conversación: si la persona contesta,
+        la secre sabe de qué le habla. Devuelve `enviado`, `editado` (cambió
+        sin ser otra pregunta: no se vuelve a avisar), `igual` o `pendiente`
+        (no salió el aviso: la pregunta sigue en la app y se recuerda)."""
         from lasecre import apns, render, tarjetas
 
-        destino = self.destino()
         ahora = self.reloj()
         suena = suena and not self.ajustes.en_silencio(ahora)
         html, teclado = render.pintar(tarjeta)
@@ -1057,36 +1044,21 @@ class Repartidor:
                 fila = libro.buscar(tarjeta.clave)
             except Exception:  # noqa: BLE001 — sin libro, como clave nueva
                 fila = None
-            accion = tarjetas.comparar(fila, destino, html, teclado)
-            if accion == tarjetas.IGUAL:
+            # En la app no hay mensaje que editar: basta con que sea de la app.
+            previa = fila is not None and fila.destino == DESTINO_APP
+            if previa and fila.huella == tarjetas.huella(html, teclado):
                 return "igual"
-            if accion == tarjetas.EDITAR:
-                try:
-                    render.entregar(tarjeta, lambda texto, botones, es_html: self.canal.editar(
-                        destino, fila.message_id, texto, botones, es_html))
-                except Exception:  # noqa: BLE001 — borrada o perdida: sale una nueva
-                    pass
-                else:
-                    self._apuntar(libro, tarjeta, destino, fila.message_id, html, teclado, ahora,
-                                  creada=fila.creada)
-                    return "editado"
-            naru = tarjeta.contexto.get("clase") == "hilo" and apns.activo_naru(self.raiz)
-            try:
-                mensaje = render.entregar(tarjeta, lambda texto, botones, es_html: self.canal.enviar(
-                    destino, texto, botones, not suena or naru, es_html))
-            except Exception:
-                if not naru:
-                    raise
-                mensaje = None
-            mensaje = None if mensaje in (None, "") else str(mensaje)
-            self._apuntar(libro, tarjeta, destino, mensaje, html, teclado, ahora)
-        if naru:
-            apns.avisar_naru(self.raiz, "actividad", "Un hilo de T3 te necesita", tarjeta.clave,
-                             silencioso=not suena)
+            editada = previa
+            self._apuntar(libro, tarjeta, DESTINO_APP, None, html, teclado, ahora,
+                          creada=fila.creada if editada else None)
+        if editada:
+            return "editado"
+        avisada = apns.avisar_naru(self.raiz, "actividad", "Un hilo de T3 te necesita",
+                                   tarjeta.clave, silencioso=not suena)
         if suena:
             cabecera = render.pintar_plano(tarjeta)[0].split("\n", 1)[0]
             self._reflejar(f"[Le mandé a la persona a las {ahora.astimezone(ZONA):%H:%M}] {cabecera}")
-        return "enviado"
+        return "enviado" if avisada else "pendiente"
 
     @staticmethod
     def _apuntar(libro, tarjeta, destino, mensaje, html, teclado, ahora, creada=None) -> None:
@@ -1108,23 +1080,14 @@ class Repartidor:
             pass
 
     def buenos_dias(self, texto: str) -> str | None:
-        """El buenos días, muy corto: lo que escribe el modelo y, si hay
-        tarjetas que esperan, una línea «✋ N cosas te esperan». Sin «De
-        anoche». Queda entero en la sesión (La persona le contesta) y borra el
-        buenos días anterior. Devuelve el message_id. Lanza si no sale: el
-        cron lo entrega por su cuenta.
-
-        Buenos días v2 (2026-12-07): si el modelo separa burbujas con
-        `[[burbuja]]`, la primera va en la tarjeta con la cabecera ☀️ y las
-        demás salen solas, con `PAUSA_RAFAGA` entre ellas, como la
-        conversación. Sin la marca, un solo mensaje, como siempre.
-
-        Fase E (2026-12-07): entre burbujas sale «escribiendo…» y, al final,
-        sin sonar, la cita plegada con lo que la secre hizo sola sin avisar
-        desde el buenos días anterior (`lasecre.pasadas`). Va la última
-        para no partir las burbujas, y se borra con ellas al día siguiente."""
-        from lasecre import rafagas, render, siguientes
-        from lasecre.tarjetas import Tarjeta
+        """El buenos días, muy corto, en el chat de La secre: lo que escribe el
+        modelo y, si hay tarjetas que esperan, una línea «N cosas te esperan».
+        Sin «De anoche». Si el modelo separa burbujas con `[[burbuja]]`, van
+        como párrafos del mismo mensaje. Queda en el diario del chat aunque el
+        aviso no salga (la app lo enseña al abrirla) y en la sesión de la
+        conversación. Nunca a Telegram (19-12-2026). Devuelve el uid del
+        mensaje en el diario, o None si no hay nada que decir."""
+        from lasecre import apns, chat_app, rafagas, siguientes
 
         ahora = self.reloj().astimezone(ZONA)
         # «SIGUIENTE: A | B» lo quita el plugin en la conversación; aquí no
@@ -1142,72 +1105,17 @@ class Repartidor:
             resto[-1] = f"{resto[-1]}\n\n{espera}"
         elif espera:
             lineas.append(espera)
-        if not lineas:
+        if not lineas and not resto:
             return None
-        tarjeta = Tarjeta("informe", f"buenos-dias:{ahora:%Y-%m-%d}",
-                          f"{DIAS[ahora.weekday()]} {ahora.day}", tuple(lineas),
-                          etiqueta="Buenos días")
-        from lasecre import apns, chat_app
-        if apns.activo_naru(self.raiz):
-            diario = chat_app.DiarioChat(self.raiz)
-            uid = f"saludo-{ahora:%Y%m%d}"
-            diario.registrar_salida("final", {"texto": "\n\n".join(["\n".join(lineas), *resto]),
-                                              "turno": uid, "n": 1}, uid=uid)
-            if apns.avisar_naru(self.raiz, "chat", "Tienes el resumen de hoy", uid,
-                               silencioso=self.ajustes.en_silencio(ahora)):
-                self._reflejar("[Buenos días en la app] " + "\n".join(lineas + resto))
-                return uid
-        mensaje = render.entregar(tarjeta, lambda texto_, botones, es_html: self.canal.enviar(
-            self.destino(), texto_, botones, False, es_html))
-        mensajes = [mensaje]
-        for burbuja in resto:
-            # Telegram apaga «escribiendo…» al llegar cada burbuja (fase E).
-            self._escribiendo()
-            self.dormir(PAUSA_RAFAGA)
-            try:
-                mensajes.append(self.canal.enviar(self.destino(), burbuja, None, False, False))
-            except Exception:  # noqa: BLE001 — la tarjeta ya salió: no se repite
-                break
-        mensajes.append(self._lo_de_esta_noche())
-        self._reflejar(f"[Buenos días que le mandé a la persona a las {ahora:%H:%M}]\n"
+        uid = f"saludo-{ahora:%Y%m%d}"
+        chat_app.DiarioChat(self.raiz).registrar_salida(
+            "final", {"texto": "\n\n".join(["\n".join(lineas), *resto]).strip(),
+                      "turno": uid, "n": 1}, uid=uid)
+        apns.avisar_naru(self.raiz, "chat", "Tienes el resumen de hoy", uid,
+                         silencioso=self.ajustes.en_silencio(ahora))
+        self._reflejar(f"[Buenos días que le mandé a la persona a las {ahora:%H:%M} en la app]\n"
                        + "\n".join(lineas + resto))
-        self._cambiar_buenos_dias(*mensajes)
-        return None if mensaje in (None, "") else str(mensaje)
-
-    def _escribiendo(self) -> None:
-        escribir = getattr(self.canal, "escribiendo", None)
-        if escribir is None:
-            return
-        try:
-            escribir(self.destino())
-        except Exception:  # noqa: BLE001 — sin «escribiendo…», igual
-            pass
-
-    def _lo_de_esta_noche(self) -> str | None:
-        """La cita «Esta noche he hecho N cosas sin avisarte», o None. Cuenta
-        desde el buenos días anterior (como mucho, 24 h). Nunca lanza."""
-        from lasecre import pasadas
-        from lasecre.render import es_error_de_formato
-
-        ahora = self.reloj()
-        desde = ahora - timedelta(hours=24)
-        try:
-            anterior = json.loads((self.raiz / FICHERO_BUENOS_DIAS).read_text(encoding="utf-8"))
-            desde = max(desde, datetime.fromisoformat(anterior["cuando"]))
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
-        try:
-            html, plano = pasadas.cita(pasadas.sin_avisar(self.raiz, desde))
-            if not html:
-                return None
-            try:
-                return self.canal.enviar(self.destino(), html, None, True, True)
-            except Exception as error:  # noqa: BLE001
-                if not es_error_de_formato(error):
-                    raise
-                return self.canal.enviar(self.destino(), plano, None, True, False)
-        except Exception:  # noqa: BLE001 — el buenos días ya salió
-            return None
+        return uid
 
     def _necesito_pendientes(self) -> int:
         from lasecre import tarjetas
@@ -1218,30 +1126,10 @@ class Repartidor:
         except Exception:  # noqa: BLE001 — sin libro, sin línea
             return 0
 
-    def _cambiar_buenos_dias(self, *mensajes) -> None:
-        """Un buenos días nuevo borra el anterior (se lee una vez)."""
-        ruta = self.raiz / FICHERO_BUENOS_DIAS
-        try:
-            anterior = json.loads(ruta.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            anterior = {}
-        nuevo = [str(m) for m in mensajes if m not in (None, "")]
-        escribir_atomico(ruta, json.dumps({"destino": self.destino(), "mensajes": nuevo,
-                                           "cuando": self.reloj().isoformat()}))
-        if not isinstance(anterior, dict):
-            return
-        for viejo in anterior.get("mensajes") or []:
-            if str(viejo) in nuevo:
-                continue
-            try:
-                self.canal.borrar(str(anterior.get("destino") or "telegram"), str(viejo))
-            except Exception:  # noqa: BLE001 — viejo o ya borrado: se queda
-                pass
-
     def recordar(self) -> int:
         """Las tarjetas `necesito` que llevan 20 minutos sin respuesta, una vez
-        cada una, a Bark (`timeSensitive`; tocarlo abre el chat de la secre).
-        Al resolverse, el recordatorio se borra. Devuelve cuántos ha mandado."""
+        cada una, como aviso `timeSensitive` de La secre. Al resolverse, el
+        recordatorio se borra. Devuelve cuántos ha mandado."""
         from lasecre import eventos, tarjetas
 
         ahora = self.reloj()
@@ -1259,17 +1147,15 @@ class Repartidor:
             for clave, fila in pendientes.items():
                 if clave in recordados or ahora - fila.creada < RECORDAR_TRAS:
                     continue
-                if not fila.message_id:
-                    continue
                 cabecera = (fila.texto.split("\n", 1)[0])
                 cabecera = re.sub(r"<[^>]+>", "", cabecera).split("·", 1)[-1].strip() or "una tarjeta"
                 evento = eventos.Evento.desde_dict({
                     "clave": f"necesito:{clave}", "origen": "secre",
                     "grupo": "t3" if clave.startswith("hilo:") else "agenda", "urgencia": "alta",
-                    "titulo": f"Te espero en Telegram: {cabecera}"[:200],
+                    "titulo": f"Te espero: {cabecera}"[:200],
                     "resumen": "Lleva 20 min esperando tu respuesta.",
                     "contexto": {"recordatorio": True, "tarjeta": clave}})
-                if self.emitir(evento) in ("enviado", "editado", "telegram"):
+                if self.emitir(evento) in ("enviado", "editado"):
                     recordados[clave] = ahora.isoformat()
                     mandados += 1
             for clave in [c for c in recordados if c not in pendientes]:

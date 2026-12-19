@@ -1,0 +1,10 @@
+{
+  "estable": {
+    "ios": "5c29e6782bf4b00b0d3e5c7952a32bfd630308c4",
+    "apuntada": "2026-12-19"
+  },
+  "nightly": {
+    "ios": "259d1524a6f11f17207b5ac58a7f526c36be02d3",
+    "apuntada": "2026-12-19"
+  }
+}

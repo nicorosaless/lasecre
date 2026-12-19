@@ -213,7 +213,31 @@ def test_el_codigo_del_dueno_se_traga(secretaria, clarify):
     assert secretaria.interceptor.buzon.recoger(solicitud.id).revelar() == CODIGO
 
 
-def test_al_tragarse_el_codigo_se_resuelve_el_clarify_con_ok(secretaria, clarify):
+class AppViva:
+    """El canal de La secre con el iPhone conectado: apunta lo que publica."""
+
+    def __init__(self):
+        self.tarjetas, self.secretos = [], []
+
+    def marcar(self, chat, canal):
+        pass
+
+    def tarjeta(self, chat, payload, uid):
+        self.tarjetas.append((chat, payload))
+        return {"ok": True, "conectados": 1}
+
+    def secreto(self, chat, datos):
+        self.secretos.append((chat, datos))
+        return {"ok": True, "conectados": 1}
+
+
+@pytest.fixture
+def app_viva(secretaria):
+    secretaria.app = AppViva()
+    return secretaria.app
+
+
+def test_al_tragarse_el_codigo_se_resuelve_el_clarify_con_ok(secretaria, clarify, app_viva):
     secretaria.al_entrar(event=Evento("hola"), gateway=Gateway())
     dosfa(secretaria)
     secretaria.vigilante.paso()  # es quien registra el clarify
@@ -325,15 +349,18 @@ def test_estado_lista_la_tarea_y_la_espera(secretaria):
 # --- aviso ----------------------------------------------------------------
 
 
-def test_el_aviso_va_por_el_adapter_del_gateway_y_registra_el_clarify(secretaria, clarify):
-    from lasecre.servicio import ahora_utc
-
+def test_el_aviso_va_a_la_secre_no_a_telegram_y_registra_el_clarify(secretaria, clarify,
+                                                                   app_viva):
+    """19-12-2026: el aviso de una espera sale solo por La secre. Si
+    nació en Telegram, contestar allí sigue valiendo (el clarify)."""
     gateway = Gateway()
     secretaria.al_entrar(event=Evento("hola"), gateway=gateway)
     solicitud = dosfa(secretaria)
     avisadas = secretaria.vigilante.paso()
     assert avisadas == (solicitud.id,)
-    assert "Para Raco" in gateway.adapters["telegram"].enviados[-1][1]
+    assert gateway.adapters["telegram"].enviados == []
+    [(_, payload)] = app_viva.tarjetas
+    assert payload["solicitud_id"] == solicitud.id and "Para Raco" in payload["texto"]
     assert clarify.registrados[-1][1] == secretaria.almacen.sesion().session_key
 
 
@@ -349,45 +376,18 @@ class BotDeTarjetas:
         return 99
 
 
-def test_el_aviso_del_dato_lleva_el_boton_de_la_cajita_segura(secretaria, clarify, modulo,
-                                                              monkeypatch):
-    """Cajita segura (2026-12-07): el 🔐 sale con «Abrir cajita segura» y la
-    cajita queda atada a la espera; el chat sigue valiendo."""
-    from lasecre import cajita
-    from lasecre.servicio import ahora_utc
-
+def test_sin_la_secre_una_espera_no_va_a_telegram(secretaria, clarify, modulo, monkeypatch):
+    """Sin La secre no hay respaldo: ni el adapter ni la Bot API ni la cajita
+    por Telegram, y sin aviso no se registra un clarify que se trague el chat."""
     monkeypatch.setenv("SECRETARIA_CAJITA_URL", "https://caja.test:8469")
     bot = BotDeTarjetas()
     monkeypatch.setattr(modulo, "_bot_de_estado", lambda chat, tema="": bot)
     gateway = Gateway()
     secretaria.al_entrar(event=Evento("hola"), gateway=gateway)
-    solicitud = dosfa(secretaria)
-    assert secretaria.vigilante.paso() == (solicitud.id,)
-    assert gateway.adapters["telegram"].enviados == []  # una sola tarjeta, por la Bot API
-    texto, teclado = bot.tarjetas[-1]
-    assert "Para Raco" in texto and "cajita segura" in texto
-    boton = teclado["inline_keyboard"][0][0]
-    assert boton["text"] == "🔐 Abrir cajita segura"
-    token = boton["url"].removeprefix("https://caja.test:8469/s/")
-    assert cajita.token_valido(token) and token not in texto
-    ficha = cajita.Cajitas(cajita.raiz_de(secretaria.rutas.raiz_estado)).abrir(token, ahora_utc())
-    assert ficha.solicitud_id == solicitud.id and ficha.campos[0].otp
-    assert clarify.registrados  # el chat sigue valiendo como antes
-
-
-def test_sin_bot_o_si_falla_la_cajita_va_el_texto_de_siempre(secretaria, clarify, modulo,
-                                                             monkeypatch):
-    monkeypatch.setenv("SECRETARIA_CAJITA_URL", "https://caja.test:8469")
-    bot = BotDeTarjetas(falla=True)
-    monkeypatch.setattr(modulo, "_bot_de_estado", lambda chat, tema="": bot)
-    gateway = Gateway()
-    secretaria.al_entrar(event=Evento("hola"), gateway=gateway)
     dosfa(secretaria)
-    secretaria.vigilante.paso()
-    enviado = gateway.adapters["telegram"].enviados[-1][1]
-    assert "Para Raco" in enviado and "/s/" not in enviado
-    raiz = secretaria.rutas.raiz_estado / "cajitas"
-    assert not [f for f in raiz.iterdir() if f.name.startswith("p-")]  # la cajita se cerró
+    assert secretaria.vigilante.paso() == ()
+    assert gateway.adapters["telegram"].enviados == [] and bot.tarjetas == []
+    assert not clarify.registrados
 
 
 def test_sin_sesion_conocida_no_se_avisa_a_nadie(secretaria, clarify):
@@ -450,7 +450,7 @@ def test_tras_una_aprobacion_tampoco_queda_clarify(secretaria, clarify):
     assert not clarify.has_pending(secretaria.almacen.sesion().session_key)
 
 
-def test_una_espera_que_caduca_deja_la_sesion_limpia(secretaria, clarify):
+def test_una_espera_que_caduca_deja_la_sesion_limpia(secretaria, clarify, app_viva):
     """Nadie contesta y la ventana vence: el clarify tiene que irse igual."""
     from lasecre.servicio import ahora_utc
 
@@ -563,20 +563,6 @@ def _en_el_lazo(lazo, funcion):
         return resultado
 
     return asyncio.run_coroutine_threadsafe(dentro(), lazo).result(5)
-
-
-def test_el_aviso_con_el_adapter_async_de_hermes_sale_de_verdad(secretaria, clarify, lazo):
-    """`adapter.send` es una corrutina: llamarla sin esperarla no manda nada."""
-    gateway = GatewayAsync()
-    _en_el_lazo(lazo, lambda: secretaria.al_entrar(event=Evento("hola"), gateway=gateway))
-    solicitud = dosfa(secretaria)
-    assert secretaria.vigilante.paso() == (solicitud.id,)
-    avisos_ = [e for e in gateway.adapters["telegram"].enviados if "Lo tecleo sin leerlo" in e[1]]
-    assert len(avisos_) == 1
-    chat, _texto, meta = avisos_[0]
-    assert chat == "42"
-    assert "thread_id" not in meta  # sin temas: el chat privado, sin más
-    assert meta["notify"] is True  # suena aunque Telegram esté en «important»
 
 
 def test_el_codigo_de_dueno_se_borra_del_chat(secretaria, clarify, lazo):
@@ -793,6 +779,34 @@ def test_un_cron_que_no_va_a_telegram_se_deja_como_esta(modulo, envio):
     assert modulo.entregar_aviso_de_cron(
         response_text="informe", session_id=SESION_CRON, platform="cron") is None
     assert envio.bark.recibidos == []
+
+
+def test_si_el_reparto_del_cron_falla_queda_en_la_bandeja_y_no_va_a_telegram(
+        modulo, envio, monkeypatch):
+    """19-12-2026: el cron ya no entrega en Telegram cuando el reparto falla."""
+    from lasecre import productores
+
+    envio.jobs["f53814111beb"]["name"] = "correo-importante"
+
+    def roto(*_a, **_k):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(productores, "eventos_de_respuesta", roto)
+    assert modulo.entregar_aviso_de_cron(
+        response_text="YA: te escribe Laura", session_id=SESION_CRON, platform="cron") == "[SILENT]"
+    assert envio.canal.envios == []
+    [push] = envio.bark.descifrados()
+    assert "correo-importante" in push["title"]
+
+
+def test_si_ni_siquiera_hay_repartidor_el_cron_calla_igual(modulo, envio, monkeypatch):
+    def roto(_raiz):
+        raise RuntimeError("sin estado")
+
+    monkeypatch.setattr(modulo, "_repartidor", roto)
+    assert modulo.entregar_aviso_de_cron(
+        response_text="recuerda la entrega", session_id=SESION_CRON, platform="cron") == "[SILENT]"
+    assert envio.canal.envios == [] and envio.bark.recibidos == []
 
 
 def test_cron_correo_dispara_repaso_inmediato_si_hay_plazo_corto(modulo, envio, monkeypatch):
@@ -1139,16 +1153,18 @@ def test_el_correo_va_linea_a_linea_a_su_grupo(modulo, envio):
     assert [p["group"] for p in envio.bark.descifrados()] == ["ci", "correo"]
 
 
-def test_el_buenos_dias_va_corto_a_telegram_y_sus_plazos_a_bark(modulo, envio):
+def test_el_buenos_dias_va_al_chat_de_la_secre_y_sus_plazos_a_agenda(modulo, envio):
+    from lasecre import chat_app
+
     envio.jobs["f53814111beb"]["name"] = "buenos-dias"
     salida = modulo.entregar_aviso_de_cron(
         response_text="Buenos días\n**Hoy:** clase a las 10\n"
                       "PLAZO: entrega de SBC hoy a las 23:59: súbela (Racó)",
         session_id=SESION_CRON, platform="cron")
     assert salida == "[SILENT]"
-    [texto] = envio.canal.envios
-    assert texto.startswith("Buenos días") and "clase a las 10" in texto
-    assert "PLAZO" not in texto and "De anoche" not in texto
+    assert envio.canal.envios == []
+    [texto] = [e["texto"] for e in chat_app.DiarioChat(envio.raiz).desde(0)]
+    assert "clase a las 10" in texto and "PLAZO" not in texto and "De anoche" not in texto
     [push] = envio.bark.descifrados()
     assert push["group"] == "agenda" and push["level"] == "timeSensitive"
     assert push["title"] == "entrega de SBC hoy a las 23:59: súbela (Racó)"
@@ -1165,15 +1181,6 @@ def test_lo_informativo_va_a_bark_sin_encender_la_pantalla(modulo, envio, cron):
 
     [fila] = eventos.Libro(envio.raiz).recientes(5)
     assert fila.contexto.get("informativo") is True
-
-
-def test_si_el_reparto_revienta_lo_entrega_el_cron(modulo, envio, monkeypatch):
-    def roto(_raiz):
-        raise OSError("disco lleno")
-
-    monkeypatch.setattr(modulo, "_repartidor", roto)
-    assert modulo.entregar_aviso_de_cron(response_text="algo", session_id=SESION_CRON,
-                                         platform="cron") is None
 
 
 def test_un_cron_que_falla_no_escribe_y_es_un_evento_ci(modulo, tmp_path, monkeypatch):
@@ -1540,28 +1547,45 @@ def notify(tmp_path, monkeypatch):
     return lambda: registro.read_text().splitlines() if registro.exists() else []
 
 
-def test_un_restart_que_funciona_va_al_canal_de_la_caja(secretaria, notify):
+@pytest.fixture
+def emitidos(secretaria):
+    """El repartidor de la secre, apuntado: lo que la salud manda a La secre."""
+    lista = []
+    secretaria.repartidor = lambda: types.SimpleNamespace(
+        emitir=lambda evento: lista.append(evento) or "enviado")
+    return lista
+
+
+def test_un_restart_que_funciona_queda_en_la_bandeja_sin_telegram(secretaria, notify, emitidos):
     assert secretaria._avisar_salud("🔧 ssh.service estaba caído; lo reinicié.", reparada=True)
-    assert notify() == ["--avisos secre: 🔧 ssh.service estaba caído; lo reinicié."]
+    assert notify() == []
+    [evento] = emitidos
+    assert evento.grupo == "caja" and evento.urgencia == "baja"
+    assert "ssh.service" in evento.detalle_md
 
 
-def test_lo_que_no_se_levanta_va_a_dueno_y_de_noche_espera(secretaria, modulo, notify, monkeypatch):
+def test_lo_que_no_se_levanta_va_a_la_secre_y_de_noche_espera(secretaria, modulo, notify,
+                                                             emitidos, monkeypatch):
     monkeypatch.setattr(modulo, "ahora_utc", lambda: A_LAS_2)
     assert secretaria._avisar_salud("🚨 tailscaled.service está failed", reparada=False) is False
-    assert notify() == []
+    assert emitidos == []
     monkeypatch.setattr(modulo, "ahora_utc", lambda: A_LAS_10)
     assert secretaria._avisar_salud("🚨 tailscaled.service está failed", reparada=False) is True
-    assert notify() == ["secre: 🚨 tailscaled.service está failed"]
+    [evento] = emitidos
+    assert evento.grupo == "caja" and evento.urgencia == "alta"
+    assert notify() == []
 
 
-def test_sin_avisos_en_el_script_lo_reparado_no_llega_a_marta(secretaria, tmp_path, monkeypatch):
-    viejo = tmp_path / "viejo.sh"
-    # Mencionar «--avisos» en un comentario no basta.
-    viejo.write_text("#!/bin/sh\n# algún día: --avisos\necho \"$@\" >> " + str(tmp_path / "viejo.txt") + "\n")
-    viejo.chmod(0o755)
-    monkeypatch.setenv("SECRETARIA_TELEGRAM_NOTIFY", str(viejo))
-    assert secretaria._avisar_salud("🔧 ssh reiniciado", reparada=True)
-    assert not (tmp_path / "viejo.txt").exists()
+def test_si_la_secre_no_puede_apuntar_la_salud_no_cae_a_telegram(secretaria, modulo, notify,
+                                                                monkeypatch):
+    monkeypatch.setattr(modulo, "ahora_utc", lambda: A_LAS_10)
+
+    def roto(_evento):
+        raise RuntimeError("sin libro")
+
+    secretaria.repartidor = lambda: types.SimpleNamespace(emitir=roto)
+    assert secretaria._avisar_salud("🚨 tailscaled.service está failed", reparada=False) is False
+    assert notify() == []
 
 
 # --- /usage con todas las cuentas ---------------------------------------------

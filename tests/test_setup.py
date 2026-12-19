@@ -557,6 +557,70 @@ def test_servicios_se_puede_repetir(ent):
     assert (ent.perfil / "webhook_subscriptions.json").read_text() == webhook
 
 
+def _con_capa(ent, gancho: str | None, fuera: str | None = None):
+    """Una capa de instancia (`config/instancia`) junto a las plantillas del núcleo."""
+    (ent.plantillas / "systemd" / "lasecre-noche.service.in").write_text("[Service]\nExecStart=@PYTHON@\n")
+    (ent.plantillas / "systemd" / "lasecre-noche.timer.in").write_text("[Timer]\nOnCalendar=daily\n")
+    ent.capa = ent.plantillas.parent / "instancia"
+    ent.capa.mkdir(parents=True, exist_ok=True)
+    if gancho is not None:
+        (ent.capa / setup.CAPA_GANCHO).write_text(gancho)
+    if fuera is not None:
+        (ent.capa / setup.CAPA_FUERA).write_text(fuera)
+    llamadas = []
+
+    def ejecutar_capa(orden, entorno=None):
+        llamadas.append((list(orden), dict(entorno or {}), (ent.perfil / "config.yaml").exists(),
+                         (ent.unidades / "lasecre-gateway.service").exists()))
+        return setup.Resultado(1 if "falla" in gancho else 0, "", "algo\nfalla al final")
+
+    ent.ejecutar_capa = ejecutar_capa
+    return llamadas
+
+
+def test_sin_capa_de_instancia_no_se_lanza_nada(ent):
+    _listo_para_servicios(ent)
+    ent.ejecutar_capa = lambda *a, **k: pytest.fail("sin capa no hay gancho")
+    assert setup.servicios(ent)["estado"] == "hecho"
+
+
+def test_desde_os_pone_la_capa_junto_a_las_plantillas_y_a_mano_no_hay(ent, tmp_path):
+    ent_os = setup.Entorno.desde_os({"HOME": str(tmp_path)})
+    assert ent_os.capa == ent_os.plantillas.parent / "instancia"
+    assert ent.capa is None and setup.nucleo_fuera(ent) == set()
+
+
+def test_la_capa_se_lanza_tras_el_perfil_y_antes_de_las_unidades(ent):
+    _listo_para_servicios(ent)
+    llamadas = _con_capa(ent, "#!/bin/sh\n")
+    assert setup.servicios(ent)["estado"] == "hecho"
+    [(orden, entorno, perfil_escrito, unidades_puestas)] = llamadas
+    assert orden == [str(ent.capa / setup.CAPA_GANCHO)]
+    assert perfil_escrito and not unidades_puestas
+    assert entorno["SECRE_REPO"] == str(ent.repo) and entorno["SECRE_PERFIL"] == str(ent.perfil)
+    assert entorno["SECRETARIA_RAIZ_ESTADO"] == str(ent.raiz)
+    assert entorno["SECRE_HERMES"] == str(ent.hermes_venv)
+
+
+def test_la_capa_que_falla_deja_servicios_en_error_sin_instalar_unidades(ent):
+    _listo_para_servicios(ent)
+    _con_capa(ent, "#!/bin/sh\n# falla\n")
+    r = setup.servicios(ent)
+    assert r["estado"] == "error" and "capa de la instancia" in r["detalle"] and "falla al final" in r["detalle"]
+    assert not (ent.unidades / "lasecre-gateway.service").exists()
+
+
+def test_la_capa_deja_fuera_unidades_del_nucleo(ent):
+    _listo_para_servicios(ent)
+    _con_capa(ent, "#!/bin/sh\n", "# la sustituye la instancia\nlasecre-noche\n")
+    assert "lasecre-noche.timer" not in setup.unidades_previstas(ent)
+    assert setup.servicios(ent)["estado"] == "hecho"
+    assert not (ent.unidades / "lasecre-noche.service").exists()
+    assert not (ent.unidades / "lasecre-noche.timer").exists()
+    habilitar = [o for o in ent.ejecutar.ordenes if o[:4] == ["systemctl", "--user", "enable", "--now"]]
+    assert habilitar and all("lasecre-noche.timer" not in o for o in habilitar)
+
+
 def test_servicios_sin_modelo_ni_dueno_arranca_con_el_recomendado(ent):
     """El instalador arranca la web antes de que la persona elija modelo: sin
     modelo, el perfil sale con el recomendado (gpt-6.2-sol low por ChatGPT)."""

@@ -188,3 +188,11 @@ config/avisos-reglas.ejemplo.toml
 lasecre/unidades.py
 tests/test_unidades.py
 tests/test_instalar_mac.py
+
+# --- El corte de la caja del autor (sábado 19 de diciembre de 2026, docs/lasecre/corte.md) -
+# scripts/corte-lasecre, config/instancia/ y la publicación privada ya son privados (no
+# están en la lista blanca). Su ensayo y sus tests nombran la caja: se quedan también.
+!pruebas/limpia/corte.sh
+!pruebas/limpia/corte-dentro.sh
+!pruebas/limpia/copia_caja.py
+!tests/test_corte_lasecre.py

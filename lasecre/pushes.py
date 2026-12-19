@@ -205,11 +205,9 @@ def push(evento, *, id_: str, nivel: str, veces: int = 1, ultima: datetime | Non
     elif evento.ttl_s:
         datos["ttl"] = int(evento.ttl_s)
     if not evento.copiar:
-        if (evento.contexto or {}).get("recordatorio"):
-            destino = enlace_secre(bot)
-        else:
-            destino = ((f"{app}://a/{short_id}" if app and short_id else "")
-                       or enlace_pagina(short_id) or evento.url_externa or secre)
+        # Un recordatorio abre su aviso como los demás: ya no lleva a Telegram.
+        destino = ((f"{app}://a/{short_id}" if app and short_id else "")
+                   or enlace_pagina(short_id) or evento.url_externa or secre)
         if destino:
             datos["url"] = destino
     return datos

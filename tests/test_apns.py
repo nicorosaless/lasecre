@@ -406,7 +406,7 @@ def test_la_cache_del_jwt_no_sigue_un_enlace_ni_deja_temporales(tmp_path):
                                                           "apns-jwt", "victima"]
 
 
-def test_naru_reemplaza_token_cifra_por_dispositivo_y_recupera_avisos(tmp_path, monkeypatch):
+def test_naru_reemplaza_token_y_cifra_por_dispositivo(tmp_path, monkeypatch):
     monkeypatch.setattr(apns.Dispositivos, "destinos", apns.Dispositivos.todos)
     d = apns.Dispositivos(tmp_path)
     emp = apns.Emparejamiento(b"c"*32, "t"*43)
@@ -424,7 +424,7 @@ def test_naru_reemplaza_token_cifra_por_dispositivo_y_recupera_avisos(tmp_path, 
 
     envio = apns.envio_alerta({"title": "Ensayo", "id": "ensayo"})
     apns.mandar(envio, emisor=Emisor(), emp=emp, dispositivos=d)
-    assert llamadas == [(apns.clave_naru(emp, "d_12345678"), apns.NARU), (emp.clave, apns.TOPIC)]
+    assert llamadas == [(apns.clave_naru(emp, "d_12345678"), apns.NARU)]
     assert llamadas[0][0] != emp.clave
     assert envio["cabeceras"]["apns-topic"] == apns.TOPIC
     assert list(d.todos()) == ["a"*64]
@@ -445,27 +445,71 @@ def test_naru_un_solo_destino_y_baja(tmp_path, monkeypatch):
     assert list(d.todos()) == ["a"*64]
 
 
-@pytest.mark.parametrize("nivel", ["timeSensitive", "critical"])
-@pytest.mark.parametrize("version,estado,respaldo", [
-    ("", 200, True), ("202612121042", 200, True), ("202612121144", 200, False),
-    ("202612121145", 410, True), ("invalida", 200, True),
+@pytest.mark.parametrize("nivel", ["active", "timeSensitive", "critical"])
+@pytest.mark.parametrize("version,estado", [
+    ("", 200), ("202612121042", 200), ("202612121144", 200), ("202612121145", 410),
+    ("invalida", 200), ("202612151050", 500),
 ])
-def test_naru_conserva_urgencia_y_respaldo_durante_transicion(tmp_path, monkeypatch, nivel,
-                                                             version, estado, respaldo):
+def test_las_alertas_solo_van_a_la_secre_nunca_a_avisos(tmp_path, monkeypatch, nivel, version,
+                                                        estado):
+    """19-12-2026: todos los avisos por La secre. Avisos no recibe
+    ninguna alerta, ni de respaldo, aunque Naru falle o sea una build antigua."""
     monkeypatch.setattr(apns.Dispositivos, "destinos", apns.Dispositivos.todos)
     d = apns.Dispositivos(tmp_path)
     d.registrar("a"*64, "produccion", app=apns.TOPIC)
     d.registrar("b"*64, "produccion", app=apns.NARU, version=version, dispositivo="d_12345678")
-    niveles = {}
+    temas = []
     class Emisor:
         def enviar(self, clave, envios):
-            for e in envios:
-                niveles[e["cabeceras"]["apns-topic"]] = e["cuerpo"]["aps"]["interruption-level"]
-            return [{"estado": estado if apns.TOPIC not in niveles else 200}]
+            temas.extend(e["cabeceras"]["apns-topic"] for e in envios)
+            return [{"estado": estado, "apns": e["apns"]} for e in envios]
     apns.mandar(apns.envio_alerta(push(level=nivel)), emisor=Emisor(),
                 emp=apns.Emparejamiento(b"c"*32, "t"*43), dispositivos=d)
-    assert niveles[apns.NARU] == "time-sensitive"
-    assert niveles.get(apns.TOPIC) == ("time-sensitive" if respaldo else None)
+    assert temas == [apns.NARU]
+
+
+def test_si_la_secre_falla_avisos_no_recibe_la_alerta_y_el_error_sube(tmp_path, monkeypatch):
+    monkeypatch.setattr(apns.Dispositivos, "destinos", apns.Dispositivos.todos)
+    d = apns.Dispositivos(tmp_path)
+    d.registrar("a"*64, "produccion", app=apns.TOPIC)
+    d.registrar("b"*64, "produccion", app=apns.NARU, dispositivo="d_12345678")
+    temas = []
+    class Emisor:
+        def enviar(self, clave, envios):
+            temas.extend(e["cabeceras"]["apns-topic"] for e in envios)
+            raise apns.ApnsError("sin red")
+    with pytest.raises(apns.ApnsError):
+        apns.mandar(apns.envio_alerta(push()), emisor=Emisor(),
+                    emp=apns.Emparejamiento(b"c"*32, "t"*43), dispositivos=d)
+    assert temas == [apns.NARU]
+
+
+def test_solo_avisos_emparejado_no_recibe_alertas(tmp_path):
+    d = apns.Dispositivos(tmp_path)
+    d.registrar("a"*64, "produccion", app=apns.TOPIC)
+    class Emisor:
+        def enviar(self, clave, envios):
+            raise AssertionError("ninguna alerta a Avisos")
+    assert apns.mandar(apns.envio_alerta(push()), emisor=Emisor(),
+                       emp=apns.Emparejamiento(b"c"*32, "t"*43), dispositivos=d) == []
+
+
+def test_borrar_sigue_limpiando_avisos_antiguos(tmp_path, monkeypatch):
+    """El push de fondo sin contenido que retira notificaciones viejas de Avisos
+    es inofensivo: sigue saliendo para que no queden avisos resueltos en pantalla."""
+    monkeypatch.setattr(apns.Dispositivos, "destinos", apns.Dispositivos.todos)
+    d = apns.Dispositivos(tmp_path)
+    emp = apns.Emparejamiento(b"c"*32, "t"*43)
+    d.registrar("a"*64, "produccion", app=apns.TOPIC)
+    d.registrar("b"*64, "produccion", app=apns.NARU, dispositivo="d_12345678")
+    llamadas = []
+    class Emisor:
+        def enviar(self, clave, envios):
+            llamadas.extend((clave, e["cabeceras"]["apns-topic"], e["claro"]) for e in envios)
+            return [{"estado": 200} for _ in envios]
+    apns.mandar(apns.envio_borrar(["x"]), emisor=Emisor(), emp=emp, dispositivos=d)
+    assert llamadas == [(apns.clave_naru(emp, "d_12345678"), apns.NARU, None),
+                        (emp.clave, apns.TOPIC, None)]
 
 
 # --- de dónde salen el python, la clave, el kid y el equipo (instalación de un amigo) -------
