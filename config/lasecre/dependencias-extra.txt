@@ -1,0 +1,8 @@
+# Lo que va al venv de Hermes además de sus extras. Una lista para los dos que
+# lo instalan: scripts/instalar.sh y lasecre/actualizar.py.
+# Buscar y leer en internet sin claves ni nube (lasecre/busqueda_local.py,
+# bloque `web` de config/nucleo/config.yaml.in): DuckDuckGo por `ddgs` si no
+# hay SearXNG, y el texto de las páginas con Trafilatura y Readability.
+ddgs
+trafilatura
+readability-lxml

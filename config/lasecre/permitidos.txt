@@ -1,0 +1,38 @@
+# Lo que sale a propósito en el repo público aunque case con el grep de datos de
+# Nico (plan-nucleo §4: `(?<![a-záéíóúñü])nico|tail[0-9a-f]{6}|ubuntu-devbox`, sin
+# distinguir mayúsculas). Una línea: ruta<TAB>trozo de la línea<TAB>porqué.
+# tests/test_lasecre_sin_nico.py exige que cada coincidencia esté aquí y que
+# cada entrada siga casando con algo.
+
+lasecre/apns.py	com.nicorosales.naru	bundle de la app de iOS: no cambia (decisión de Nico); cambiarlo crearía otra app
+lasecre/apns.py	com.nicorosales.secreavisos	bundle de la app Avisos anterior; el topic de APNs es el de su bundle
+movil/README.md	com.nicorosales.naru	bundle de la app de iOS
+movil/app.config.ts	com.nicorosales.naru	bundle de la app de iOS
+movil/modules/naru/ios/NaruModule.swift	com.nicorosales.naru	bundle de la app de iOS
+movil/scripts/firmar.sh	com.nicorosales.naru	bundle de la app de iOS
+movil/scripts/mac-build.sh	com.nicorosales.secreavisos/com.nicorosales.naru	bundles de la app de iOS (la extensión hereda el de Avisos)
+movil/scripts/publicar.sh	com.nicorosales.naru	bundle de la app de iOS
+movil/scripts/testflight.py	com.nicorosales.naru	bundle de la app de iOS
+movil/src/api/cliente.ts	com.nicorosales.naru	bundle de la app de iOS (lo manda al darse de baja de avisos)
+movil/src/api/__tests__/cliente.test.ts	com.nicorosales.naru	bundle de la app de iOS
+tests/test_apns.py	com.nicorosales.secreavisos	topic de APNs del bundle de Avisos
+movil/modules/naru/ios/NaruNativo.podspec	github.com/nicorosaless/lasecre	homepage del pod: el repo público
+movil/src/estado/bienvenida.ts	nicorosaless/lasecre	comando de instalación: el repo público
+scripts/instalar.sh	nicorosaless/lasecre	LASECRE_REPO por defecto: el repo público
+tests/test_nucleo_plantillas.py	"nicolas", "Nico"	lista de lo que no puede salir en las plantillas: comprueba su ausencia
+tests/test_nucleo_plantillas.py	"ubuntu-devbox"	lista de lo que no puede salir en las plantillas: comprueba su ausencia
+tests/test_sin_host_fijo.py	HOST = re.compile(r"tail[0-9a-f]{6}	el patrón del test que exige que el núcleo no lleve el host
+config/lasecre/apns.json	com.nicorosales.naru	topic de APNs: el bundle de la app de iOS
+lasecre/clave_apns.py	com.nicorosales.naru	topic de APNs: el bundle de la app de iOS
+tests/test_clave_apns.py	com.nicorosales.naru	topic de APNs: el bundle de la app de iOS
+lasecre/diario_memoria.py	peticiones-nico.json	nombre del fichero de estado que ya existe en las instancias
+tests/test_contrato_modelo.py	memoria de Nico	el test comprueba que no aparece
+tests/test_mcp_server.py	("Nico", "Telegram"	el test comprueba que no aparecen
+tests/test_lasecre_contratos_app.py	"Nico" not in	el test comprueba que no aparece
+config/lasecre/issues.json	nicorosaless/lasecre	repo por defecto de los issues: el repo público
+tests/test_lasecre_reparto.py	REPO = "nicorosaless/lasecre"	el repo público, que el test exige en el instalador y la app
+tests/test_lasecre_reparto.py	# lo pidió Nico	muestra de lo que la lista negra del exportador tiene que cazar
+tests/test_lasecre_reparto.py	\xff\xfe nico	ídem: un binario no se lee
+tests/test_lasecre_reparto.py	("a.py", "ubuntu-devbox")	ídem: un permitido de la muestra
+README.md	nicorosaless/lasecre	comando de instalación: el repo público (lo añade el exportador)
+pruebas/limpia/escaner.sh	com.nicorosales.naru	bundle de la app de iOS: el escáner registra un dispositivo como lo haría la app

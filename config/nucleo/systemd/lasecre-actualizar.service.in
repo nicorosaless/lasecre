@@ -1,0 +1,21 @@
+# Busca e instala la versión nueva del canal, a prueba y con vuelta atrás
+# (docs/lasecre/plan-instalar.md §2). La lanza su timer por la noche, o el
+# enlace cuando tocas «Actualizar» en el iPhone (con la marca «ahora»).
+# Corre con la versión que está en marcha: la buena conocida.
+[Unit]
+Description=lasecre: actualizar (@PERFIL@)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=@PYTHON@ -m lasecre.cli actualizar --noche
+WorkingDirectory=@REPO@
+Environment="PYTHONPATH=@REPO@"
+Environment="SECRE_PERFIL=@PERFIL@"
+Environment="SECRE_HERMES=@HERMES_VENV@"
+Environment="SECRE_PUERTO_ENLACE=@PUERTO_ENLACE@"
+Environment="SECRETARIA_RAIZ_ESTADO=@ESTADO@"
+Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+Environment="TZ=@ZONA@"
+TimeoutStartSec=2h
+Nice=10

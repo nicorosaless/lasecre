@@ -1,0 +1,36 @@
+# Reglas de avisos de la secre (docs/plan-secre-bark/plan.md, punto 12).
+#
+# Va en ~/.config/secretaria-upc/avisos-reglas.toml. Lo escribe la secre
+# cuando se lo pides hablando («no me avises de X», «avísame siempre de Y»,
+# «eso no me importa») y se puede editar a mano. Cada [[regla]] lleva una
+# acción y al menos un filtro; si se dan varios, tienen que casar todos
+# (de `palabras`, basta una).
+#
+#   accion    silenciar (se apunta, no suena), bajar (passive) o subir
+#             (timeSensitive, también de noche)
+#   grupo     caja, correo, agenda, equnovo, ci, t3 o cuentas
+#   origen    quién lo emite: ci, correo, t3, un agente…
+#   remitente texto que aparece en el aviso o en su remitente
+#   repo      el repositorio (de un aviso de CI)
+#   palabras  lista de palabras; basta con que salga una
+#   nota      por qué (quién lo pidió y cuándo)
+#   hasta     fecha en que deja de valer (opcional)
+
+[[regla]]
+accion = "silenciar"
+grupo = "ci"
+palabras = ["dependabot", "renovate"]
+nota = "Ejemplo: las PR de dependencias no avisan"
+
+[[regla]]
+accion = "bajar"
+grupo = "equnovo"
+origen = "jobops"
+nota = "Ejemplo: el resumen de ofertas, sin encender la pantalla"
+
+[[regla]]
+accion = "subir"
+grupo = "correo"
+remitente = "secretaria fib"
+nota = "Ejemplo: la secretaría de la facultad, siempre"
+hasta = 2027-06-30

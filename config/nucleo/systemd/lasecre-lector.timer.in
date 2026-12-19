@@ -1,0 +1,11 @@
+# Al minuto de arrancar y luego cada 20 minutos desde que acabó la anterior
+# (lasecre/unidades.py).
+[Unit]
+Description=La secre: leer correo y calendario cada 20 minutos (@PERFIL@)
+
+[Timer]
+OnActiveSec=60s
+OnUnitInactiveSec=1200s
+
+[Install]
+WantedBy=timers.target

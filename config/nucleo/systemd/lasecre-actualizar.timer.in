@@ -1,0 +1,12 @@
+# Cada noche, a una hora distinta en cada máquina (RandomizedDelaySec), y al
+# encender si la de anoche se perdió (Persistent).
+[Unit]
+Description=lasecre: buscar versión nueva cada noche (@PERFIL@)
+
+[Timer]
+OnCalendar=*-*-* 04:30
+RandomizedDelaySec=45min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

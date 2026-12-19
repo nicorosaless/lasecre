@@ -1,0 +1,3199 @@
+#!/usr/bin/env python3
+"""secre-enlace-t3 — página puente para los enlaces a hilos de T3 que manda la secre.
+
+Con el módulo T3, la secre enlaza aquí los hilos (`<url de la instancia>/h/<threadId>`,
+solo tailnet, con `tailscale serve`): la página la arma `lasecre_t3.puente`.
+
+Escucha en 127.0.0.1:8649 (`SECRE_PUERTO_ENLACE`; el perfil de Hermes sale de
+`SECRE_PERFIL`, contrato v1, §1). Lee el hilo por el MCP de T3 con la credencial de
+la secre (solo lectura).
+
+También sirve los iconos de los avisos de Bark (plan-secre-bark, punto 2):
+`/iconos/<grupo>.png`, uno por grupo (`config/iconos-bark/`, los pinta
+`scripts/secre-iconos-bark.py`). El iPhone los pide por Tailscale la primera
+vez y los guarda; solo los seis nombres conocidos, nada más del disco.
+
+Y la página de cada aviso (`lasecre.pagina_aviso`): `/a/<short_id>`, lo que
+abre tocar una notificación de Bark, y `/a/` con los últimos avisos. La app
+del iPhone (`ios/Avisos`) los lee en JSON de `/api/avisos`, con las
+respuestas de cada uno.
+
+Las páginas de avisos (`/a/`, `/a/<short_id>`) y `GET /api/avisos` siguen la
+misma regla que la cajita (`cajita.permitido`, 2026-12-07): por `tailscale
+serve`, solo el dueño del tailnet desde sus IPs; sin `X-Forwarded-For`, solo
+una petición local. Si no, 403. `GET /api/avisos` vale también con un Bearer
+(el de siempre o el de un dispositivo). Igual `GET /api/avisos/<id>/ocurrencias`:
+cada vez que llegó el aviso, con su hora y su texto (`pagina_aviso.ocurrencias_api`).
+Cada aviso lleva además `titulo_completo` (el `titulo` va recortado a ~70) y
+`cierre` (`solo`: se cierra cuando se arregla; `tu`: lo cierra la persona).
+
+Emparejamiento por dispositivo (`docs/onboarding/contrato-v1.md`, §3,
+`lasecre.dispositivos`):
+
+- `POST /api/emparejar` (sin token; el código, largo o corto, es la llave):
+  `{codigo, nombre, plataforma}` → `{ok, token, dispositivo, instancia}`.
+  400 cuerpo mal, 401 código desconocido, 410 caducado o usado, 429 con más
+  de 10 fallos por minuto en todo el servidor, 403 si llega por `tailscale
+  serve` con un login que no es el dueño de `instancia.toml`.
+- El token de un dispositivo vale como `Authorization: Bearer` en todas las
+  rutas `/api/*` que aceptan el de `avisos-clave`, que sigue valiendo. En las
+  del chat basta por sí solo (el de siempre pide además la red del dueño).
+  Por `tailscale serve` con un login que no es el del dueño, no vale.
+- `GET /api/dispositivos` (dueño por Tailscale o token), `POST
+  /api/dispositivos/<id>/revocar`, `GET /api/instancia` (token) y `GET
+  /salud` (sin token).
+- `GET /` y `POST /api/setup/<paso>`: la web de bienvenida, si existe
+  `lasecre.asistente_web` (decide ella quién entra); si no, 404.
+
+La app emparejada (`docs/plan-avisos-app/contrato-apns.md`) también escribe,
+con `Authorization: Bearer <token>` (el de `avisos-clave`):
+
+- `POST /api/dispositivo`: registra su token APNs.
+- `POST /api/avisos/<short_id>/respuesta`: `resuelto` (lo resuelve solo en
+  local, nunca archiva ni toca Gmail, y lo quita de Bark y de la app),
+  `silenciar` (la regla que crearía `avisos_regla`, y lo resuelve) o
+  `responder` (al historial). Idempotente por `uid`.
+- `GET /api/ajustes`: cómo llegan los avisos (`avisos.Ajustes.como_dict`:
+  nivel por grupo, silencio, agrupar, canal), con los grupos, las opciones
+  y los dispositivos emparejados (nombre, entorno, versión, visto; nunca el
+  token APNs, la clave ni el token).
+- `POST /api/ajustes`: cambios parciales (`niveles`, `silencio`, `agrupar`)
+  a `avisos.toml` sin tocar lo demás; contesta como el GET, o 400.
+- `POST /api/prueba`: `{"grupo", "urgencia": "normal"|"alta"}`, un aviso de
+  prueba solo por la app con el nivel que tocaría ahora. No va al
+  historial. 409 sin app emparejada, 502 si APNs falla, 429 si hubo otra
+  hace menos de 5 s.
+- `POST /api/compartir`: lo que la persona comparte desde la hoja de compartir de
+  iOS (`lasecre.compartido`): nota, enlace, texto y adjuntos en base64.
+  Lo guarda en la bandeja y despierta al gateway por la ruta
+  `compartido` del webhook local; el plugin lo mete en su chat de Telegram.
+  202 con `{"id", "estado": "entregado"|"en_cola"}` (en cola: el gateway no
+  respondió y entra con el siguiente evento). Idempotente por `uid`.
+- `GET|POST /s/<token>`: la cajita segura (`lasecre.cajita`), donde la persona
+  escribe un secreto que va directo a su destino (pw, un fichero 0600 o la
+  pestaña que espera un `pedir_dato`) sin pasar por el chat ni por el modelo.
+  Solo el dueño del tailnet desde sus IPs (las de la voz) o una petición
+  local; si no, 403. Un solo uso: después, 410. El token no sale en el log.
+- `POST /api/transcribir`: el dictado del chat de la app. El cuerpo es el
+  audio (`audio/m4a` o `audio/wav`, ≤ 10 MB, ≤ 5 min); va a un temporal 0600
+  y lo transcribe `nano-transcribe.sh` (Cohere Transcribe 2 Nano, el de las
+  notas de voz de Telegram: GPU por la voz y, si no responde, CPU). Un
+  dictado a la vez. Vuelve `{"ok", "texto", "ms", "modelo", "via": "gpu"|"cpu"}`;
+  422 «No se oye voz»; 413 si pasa de 5 minutos; 503 si el ordenador no
+  puede (sin el script, ocupado con otro dictado, fallo o más de 120 s).
+  Nada del audio ni del texto va al log.
+
+El chat de la app Secre (Ola 1, `lasecre.chat_app`). Todo pide las dos
+llaves, la red (`cajita.permitido`) y el Bearer del emparejamiento, o el
+token de un dispositivo; si no, 403:
+
+- `POST /api/chat/mensajes`: `{uid, texto, adjuntos?, audio_transcrito?}` al
+  diario `chat.sqlite3` (idempotente por `uid`) y aviso al gateway por la
+  ruta `chat-app` del webhook. 202 `{seq, uid, estado: entregado|en_cola,
+  duplicado}`.
+  `adjuntos` es `[{id}]` de lo subido antes; el servidor resuelve nombre,
+  tipo y ruta (nunca los acepta de la app) y el texto puede ir vacío si hay
+  alguno. 400 si un `id` no existe.
+- `POST /api/chat/adjuntos?nombre=<n>`: el fichero tal cual, con su
+  `Content-Type` (≤ 25 MB). A `<estado>/chat-adjuntos/<id>/` (0700/0600) con
+  el nombre saneado; 201 `{id, nombre, tipo, bytes}`. Se borran a los 30 días.
+- `GET /api/chat/historial?antes=<seq>&limite=<n>`: `{eventos, ultimo_seq}`.
+- `GET /api/chat/eventos?desde=<seq>`: SSE. Lo del diario desde el cursor
+  (`id:` = `seq`), el `snapshot` del turno en curso y luego en vivo, con
+  `: ping` de latido. Lo que escribe el gateway en el diario desde su proceso
+  llega por sondeo (cada segundo); `delta`, `secreto` y `estado` solo viajan
+  por el bus en memoria de este proceso. `once=1` cierra tras volcar.
+- `POST /api/secretos/<token>`: la cajita sin su página (`{valores,
+  accion?, guardar_pw?}`), sin Face ID. Un uso; 410 después. Al diario solo
+  va `secreto_estado` con el id; el token sale tapado del log.
+- `POST /api/aprobaciones/<id>` (`{decision: aprobar|rechazar}`) y
+  `.../deshacer`: por `ColaDeshacer` y el `Resolutor` de los botones de
+  Telegram. Lo irreversible aprobado espera 10 s (202) y se puede deshacer.
+- `POST /api/chat/fallos` `{uid, seq, motivo?, version_app?}`: «Esto falló» sobre
+  una respuesta de la secre (`seq` del `final` en el diario). Se apunta en la cola
+  append-only `feedback-fallos.jsonl` (`lasecre.fallos_naru`) con el turno de
+  Hermes, nunca su texto; la secre no contesta. Un fallo nuevo deja además un
+  borrador de issue `usuario` con el motivo anonimizado (`GET /api/issues`). 201 `{id, estado, duplicado}`; 200
+  si ese `seq` ya tenía uno activo. `POST /api/chat/fallos/<id>/deshacer` lo deja
+  `deshecho`. `GET /api/chat/fallos`: los activos `[{id, seq}]`. Los tres, solo
+  con el token de un dispositivo emparejado (el Bearer de Avisos, 403).
+- `GET /api/plazos`: entregas del Racó/Atenea y lazos con fecha confirmada,
+  por fecha, con `fuente`, `estado_entrega` y `plazo_confirmado`; y, para la app,
+  `fuente_nombre`, `asignatura_corta`, `asignatura_nombre` y `vencido`. Con
+  `?ocultos=1`, solo los ocultos (`acciones` con `mostrar`).
+- `POST /api/plazos`, `PATCH|DELETE /api/plazos/<id>` (DELETE devuelve `borrado`, la fila;
+  cambiar la fecha pide `fuente` y `plazo_confirmado`), `POST /api/plazos/<id>/ocultar|mostrar`,
+  `POST /api/avisos/<id>/accion|deshacer` y `GET|PUT /api/bandeja/filtros`: la gestión
+  de la Bandeja y los Plazos (`gestion`). Lo que cambie (aquí o la secre) llega por el
+  SSE del chat como evento `bandeja` `{version, que: avisos|plazos|filtros}`.
+- `GET /api/conexiones/disponibles?q=&pagina=&por_pagina=`: el catálogo entero
+  (Composio, cacheado un día, más lo propio) con `conectada` en vivo de Composio
+  y `sugerida: {motivo}`; `{disponibles, cargando, total, pagina, por_pagina, siguiente}`
+  (`lasecre.conectar`). `cargando: true` mientras el catálogo se baja en segundo
+  plano: entonces solo viene lo propio y lo conectado, y la app vuelve a pedirlo.
+- `GET /api/conexiones/<app o id>/estado?cuenta=&esperar=`: espera acotada
+  (≤ 20 s) a que Composio dé la cuenta por ACTIVE tras el permiso;
+  `{ok, estado: activa|pendiente|fallida|ninguna, conectada}`.
+- `POST /api/conexiones/<id>/probar`: la sonda de esa conexión y su fila nueva.
+- `POST /api/conexiones/<app o id>/conectar` (`{volver?}`): `{ok, url}` con el enlace
+  de Composio; en la caja de antes, con la CLI de Composio. 409 si no se puede.
+- `GET /api/conexiones`: el inventario de `lasecre.conexiones` sin
+  secretos y, para la app, `nombre_visible`, `servicio`, `cuenta`, `clase`
+  (`app` | `servicio` | `mcp`), `mensaje` y `necesita_accion`. Sin `accion`.
+
+El navegador de la secre (`lasecre.tareas_navegador`, contrato-navegador
+§3 y §4), con las mismas dos llaves:
+
+- `GET /api/tareas?vivas=1`: `{tareas}`, las últimas que recuerda el bus
+  (con `vivas=1`, solo `trabajando`, `esperandote` y `en_cola`).
+- `GET /api/tareas/<id>`: `{tarea, pasos}`; 404 si no la recuerda.
+- `GET /api/tareas/<id>/fotograma?f=<id del fotograma>`: el JPEG, desde
+  memoria y con `no-store`; 404 si es otro o pasaron 60 s. Nunca toca disco.
+- `POST /api/tareas/<id>/parar` (o `actual`, el turno en curso aunque no
+  haya tarea): anula lo aprobado que esperaba su Deshacer y avisa al gateway
+  por la ruta `chat-app` (`{parar: <id>}`), que corta el turno como `/stop`
+  y caduca las esperas y aprobaciones de la secre. 202 `{estado: parando,
+  aprobaciones_anuladas}`; 409 si ya acabó; 503 si el gateway no responde.
+
+Y por dentro, solo para el gateway de Hermes (el plugin, `CanalApp`):
+
+- `POST /interno/chat/evento`: `{tipo, datos}` con `tipo` en `delta`,
+  `secreto`, `estado`, `final`, `tarjeta`, `tarea`, `paso` o `fotograma`,
+  al bus en memoria del chat. El `fotograma` trae su JPEG en base64 (hasta
+  `TOPE_INTERNO`): se queda en memoria y al bus va sin él, con su `url`.
+  `final` y `tarjeta` ya están en `chat.sqlite3` (los guarda el gateway) y
+  traen su `seq`; `delta`, `estado` y `secreto` no se guardan nunca (el
+  `token` de una cajita solo viaja así). Contesta `{ok, conectados}`, los
+  clientes SSE que hay ahora. Solo una petición local directa (sin
+  cabeceras de `tailscale serve`) y firmada con el secreto de la ruta
+  `chat-app` del webhook (`X-Secre-Marca`, `X-Secre-Firma` = HMAC-SHA256 de
+  `<marca>.<cuerpo>`, ±5 min); si no, 403. Nada del cuerpo va al log.
+
+Una aprobación resuelta desde la app cierra además su tarjeta viva de
+Telegram (`aprobaciones.cerrar`): sin botones y con cómo acabó. Pulsar
+luego el botón de Telegram ya no ejecuta nada (`resolver_si_viva`).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+from collections import deque
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+# `SECRE_PUERTO_ENLACE` y `SECRE_PERFIL` cambian de instancia (contrato v1, §1).
+PUERTO = int(os.environ.get("SECRE_PUERTO_ENLACE") or 8649)
+# El logo del bot (su foto de Telegram), para el icono de las notificaciones
+# de Bark. Lo pide el iPhone por Tailscale.
+def _raiz_estado() -> Path:
+    from lasecre.rutas import raiz_estado_instancia
+
+    return raiz_estado_instancia()
+
+
+LOGO = _raiz_estado() / "marca" / "logo.jpg"
+HILO = re.compile(r"^/h/(mcp:[0-9a-f-]{36}|[0-9a-f-]{36})/?$")
+ICONOS = Path(__file__).resolve().parents[1] / "config" / "iconos-bark"
+GRUPOS = ("caja", "correo", "agenda", "equnovo", "ci", "t3", "cuentas")
+ICONO = re.compile(r"^/iconos/(" + "|".join(GRUPOS) + r")\.png$")
+AVISO = re.compile(r"^/a/(?:ev_)?([a-z0-9]{8})/?$")
+RESPUESTA = re.compile(r"^/api/avisos/(?:ev_)?([a-z0-9]{8})/respuesta/?$")
+OCURRENCIAS = re.compile(r"^/api/avisos/(?:ev_)?([a-z0-9]{8})/ocurrencias/?$")
+# Lo más grande que manda la app es una respuesta de texto (≤ 2000 caracteres).
+TOPE_CUERPO = 16 * 1024
+# Lo compartido desde el iPhone lleva adjuntos: su tope es el de `compartido`.
+COMPARTIR = "/api/compartir"
+WEBHOOK = "http://127.0.0.1:8645"
+PERFIL = Path(os.environ.get("SECRE_PERFIL") or Path.home() / ".hermes/profiles/secretaria-upc")
+# El dictado de la app pasa por el mismo Nano que las notas de voz de Telegram
+# (`nano-transcribe.sh`: la GPU de la voz y, si no responde, la CPU).
+TRANSCRIBIR = "/api/transcribir"
+NANO = Path(os.environ.get("SECRE_NANO_TRANSCRIBE")
+            or Path(__file__).resolve().parent / "nano-transcribe.sh")
+MODELO_DICTADO = "cohere-transcribe-2.0-nano"
+TOPE_AUDIO = 10 * 1024 * 1024
+TIPOS_AUDIO = ("audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave",
+               "audio/m4a", "audio/x-m4a", "audio/mp4", "audio/aac")
+# Por CPU con la caja cargada, un minuto de audio tarda ~40 s.
+TIMEOUT_DICTADO = 120
+TOPE_DICTADO_S = 300
+# Un dictado a la vez; el segundo espera esto y, si sigue ocupado, 503.
+ESPERA_DICTADO_S = 30
+_DICTADO = threading.BoundedSemaphore(1)
+NO_PUEDE = "Tu ordenador no puede transcribir ahora"
+# Un cliente que anuncia más cuerpo del que manda no se queda con el hilo.
+TIMEOUT_SOCKET = 15
+# Entre dos avisos de prueba (`/api/prueba`), en segundos.
+ESPERA_PRUEBA = 5
+# El chat de la app (Ola 1).
+CHAT_MENSAJES = "/api/chat/mensajes"
+CHAT_HISTORIAL = "/api/chat/historial"
+CHAT_EVENTOS = "/api/chat/eventos"
+CHAT_ADJUNTOS = "/api/chat/adjuntos"
+PLAZOS = "/api/plazos"
+CONEXIONES = "/api/conexiones"
+CONEXIONES_DISPONIBLES = "/api/conexiones/disponibles"
+# `POST /api/conexiones/<id>/probar` y `POST /api/conexiones/<app o id>/conectar`.
+CONEXION_ACCION = re.compile(r"^/api/conexiones/([a-z0-9_]{1,40})/(probar|conectar)/?$")
+CONEXION_ESTADO = re.compile(r"^/api/conexiones/([a-z0-9_]{1,40})/estado/?$")
+# «Probar ahora»: la sonda de esa conexión, como el timer, con este tope.
+PLAZO_PROBAR_S = 25
+# Solo se comprueban al usarlas: abrir la sesión mueve el Chrome de la secre o pide 2FA.
+# Las sesiones web (las de los módulos también) no tienen sonda: se comprueban al usarlas.
+SIN_SONDA = frozenset({"raco_web"})
+
+
+def _sin_sonda(nombre: str) -> bool:
+    from lasecre import conexiones
+
+    return nombre in SIN_SONDA or conexiones.catalogo().get(nombre, ("",))[0] == "sesion_web"
+SECRETO_INLINE = re.compile(r"^/api/secretos/([^/?#]*)/?$")
+SECRETO_EN_LOG = re.compile(r"/api/secretos/[^\s/?#\"]+")
+APROBACION = re.compile(r"^/api/aprobaciones/([A-Za-z0-9_-]{1,64})(/deshacer)?/?$")
+# «Esto falló» en Naru (`lasecre.fallos_naru`).
+CHAT_FALLOS = "/api/chat/fallos"
+FALLO_DESHACER = re.compile(r"^/api/chat/fallos/(fb_[0-9a-f]{12})/deshacer/?$")
+# Emparejamiento por dispositivo (contrato v1, §3).
+EMPAREJAR = "/api/emparejar"
+DISPOSITIVOS = "/api/dispositivos"
+REVOCAR = re.compile(r"^/api/dispositivos/(d_[0-9a-f]{8})/revocar/?$")
+INSTANCIA = "/api/instancia"
+SALUD = "/salud"
+SETUP = "/api/setup/"
+# Más fallos que estos por minuto, en todo el servidor, y `POST /api/emparejar` da 429.
+FALLOS_EMPAREJAR = 10
+# Un código o un token en la consulta (`?c=`, `?codigo=`, `?token=`) no va al log.
+LLAVE_EN_CONSULTA = re.compile(r"([?&](?:c|codigo|token)=)[^&\s\"]*")
+UID_CHAT = re.compile(r"[0-9A-Za-z-]{8,64}")
+MAX_ADJUNTOS = 10
+# Un mensaje lleva hasta 8000 caracteres (hasta 4 bytes cada uno en UTF-8).
+TOPE_CHAT = 64 * 1024
+# Comentario `: ping` del SSE, y cada cuánto se mira el diario por si escribió otro proceso.
+# La app da por muerta la conexión tras 25 s de silencio (la de TestFlight, tras 45 s).
+LATIDO_S = 10.0
+SONDEO_S = 1.0
+# Lo que el gateway empuja al chat de la app (`POST /interno/chat/evento`).
+INTERNO_CHAT = "/interno/chat/evento"
+TIPOS_INTERNOS = ("delta", "secreto", "estado", "final", "tarjeta", "tarea", "paso", "fotograma")
+# Un fotograma (JPEG reducido en base64) no cabe en el tope del chat.
+TOPE_INTERNO = 768 * 1024
+# El navegador de la secre en la app (contrato-navegador §4).
+TAREAS = "/api/tareas"
+TAREA = re.compile(r"^/api/tareas/(nav-[0-9A-Za-z-]{1,40})/?$")
+FOTOGRAMA = re.compile(r"^/api/tareas/(nav-[0-9A-Za-z-]{1,40})/fotograma/?$")
+CONTROL_WEB = re.compile(r"^/api/tareas/(nav-[0-9A-Za-z-]{1,40})/(control|entrada)/?$")
+PARAR = re.compile(r"^/api/tareas/(nav-[0-9A-Za-z-]{1,40}|actual)/parar/?$")
+ESTADOS_VIVOS = ("trabajando", "esperandote", "en_cola")
+VENTANA_FIRMA_S = 300
+# Cabeceras que pone `tailscale serve`: con ellas, la petición no es local.
+CABECERAS_PROXY = ("x-forwarded-for", "tailscale-user-login", "forwarded", "x-real-ip",
+                   "x-forwarded-host", "x-forwarded-proto")
+# --- lo que escribe la app (contrato-apns) ---------------------------------------------
+
+
+class Invalido(ValueError):
+    """El cuerpo no vale: 400 y la app no reintenta."""
+
+
+def _bearer(cabecera: str | None) -> str:
+    """El token de `Authorization: Bearer <token>`, o "" si no lo hay."""
+    tipo, _, token = (cabecera or "").strip().partition(" ")
+    return token.strip() if tipo.lower() == "bearer" else ""
+
+
+def _es_el_de_siempre(token: str, emparejamiento) -> bool:
+    """¿Es el token de `apns.leer_emparejamiento()` (la app Avisos de la persona)?"""
+    return bool(token) and emparejamiento is not None \
+        and hmac.compare_digest(token.encode(), emparejamiento.token.encode())
+
+
+def autorizado(cabecera: str | None, emparejamiento, dispositivos=None) -> bool:
+    """¿Trae `Authorization: Bearer <token>` con el token del emparejamiento o,
+    si se pasa `dispositivos` (`lasecre.dispositivos.Dispositivos`), con el
+    de un dispositivo emparejado?"""
+    token = _bearer(cabecera)
+    if _es_el_de_siempre(token, emparejamiento):
+        return True
+    return bool(token) and dispositivos is not None and dispositivos.validar(token) is not None
+
+
+def version() -> str:
+    """La de `pyproject.toml`, la que enseñan `/salud` y `/api/instancia`."""
+    import tomllib
+
+    try:
+        datos = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml")
+                              .read_text(encoding="utf-8"))
+        return str(datos["project"]["version"])
+    except (OSError, KeyError, TypeError, ValueError):
+        return "0"
+
+
+class Limite:
+    """Los intentos fallidos de emparejar en todo el servidor: con `maximo` en
+    la ventana, el siguiente se rechaza (429)."""
+
+    def __init__(self, maximo: int = FALLOS_EMPAREJAR, ventana_s: float = 60.0) -> None:
+        self.maximo, self.ventana_s = maximo, ventana_s
+        self._fallos: deque[float] = deque()
+        self._cerrojo = threading.Lock()
+
+    def _podar(self, ahora: float) -> None:
+        while self._fallos and self._fallos[0] <= ahora - self.ventana_s:
+            self._fallos.popleft()
+
+    def bloqueado(self, ahora: float | None = None) -> bool:
+        ahora = time.monotonic() if ahora is None else ahora
+        with self._cerrojo:
+            self._podar(ahora)
+            return len(self._fallos) >= self.maximo
+
+    def fallo(self, ahora: float | None = None) -> None:
+        ahora = time.monotonic() if ahora is None else ahora
+        with self._cerrojo:
+            self._podar(ahora)
+            self._fallos.append(ahora)
+
+
+def datos_emparejar(datos) -> tuple[str, str, str]:
+    """(código, nombre, plataforma) del cuerpo de `POST /api/emparejar`."""
+    if not isinstance(datos, dict):
+        raise Invalido("el cuerpo tiene que ser un objeto JSON")
+    return (_texto(datos, "codigo", 200, obligatorio=True), _texto(datos, "nombre", 80),
+            _texto(datos, "plataforma", 20) or "ios")
+
+
+def login_ajeno(login: str | None, inst) -> bool:
+    """¿Un login de `tailscale serve` que no es el del dueño de `instancia.toml`?
+    Sin login, sin fichero o sin dueño, no."""
+    login = (login or "").strip()
+    return bool(login) and inst is not None and bool(inst.dueno_login) \
+        and login != inst.dueno_login
+
+
+def _dueno_visible(inst) -> str | None:
+    return (inst.dueno_nombre or inst.dueno_login) if inst is not None else None
+
+
+def estado_instancia(raiz: Path) -> dict:
+    """`GET /api/instancia`. Sin `instancia.toml` (la caja de antes), `legado`."""
+    from lasecre import instancia
+
+    inst = instancia.leer(raiz)
+    activos = instancia.modulos_activos(raiz)
+    datos = {"nombre": inst.nombre if inst else "Naru", "dueno": _dueno_visible(inst),
+             "version": version(), "modulos": sorted(activos) if activos is not None else [],
+             # `voz`: la llamada de la app (la web de la voz en :8502). Solo con el módulo
+             # `voz` activo o en la caja de antes (sin instancia.toml, todo activo).
+             "capacidades": {"navegador_en_vivo": False,
+                             "voz": activos is None or "voz" in activos}}
+    if activos is None:
+        datos["legado"] = True
+    datos["maquina"] = {**datos_maquina(), **estado_caidas(raiz)}
+    from lasecre import version_api
+
+    datos["api"] = version_api.datos()  # aditivo: contratos-app §6.6
+    if datos["dueno"] is None and datos["maquina"].get("dueno"):
+        datos["dueno"] = datos["maquina"]["dueno"]   # la caja de antes: el de Tailscale
+    return datos
+
+
+def datos_maquina() -> dict:
+    """«Tu ordenador» (aditivo en `/api/instancia`): Tailscale, encendido, versión y commit."""
+    from lasecre import maquina
+
+    try:
+        return maquina.datos_maquina(Path(__file__).resolve().parents[1], version())
+    except Exception as fallo:  # noqa: BLE001 — la instancia se lee igual
+        print(f"instancia: no pude leer la máquina: {type(fallo).__name__}", file=sys.stderr)
+        return {}
+
+
+def estado_caidas(raiz: Path) -> dict:
+    """`servicios` y `dormida` de «Tu ordenador» (contrato de la app §5.1)."""
+    from lasecre import caidas
+
+    try:
+        return {"servicios": caidas.servicios(raiz), "dormida": caidas.dormida(raiz)}
+    except Exception as fallo:  # noqa: BLE001 — la instancia se lee igual
+        print(f"instancia: no pude leer los servicios: {type(fallo).__name__}", file=sys.stderr)
+        return {}
+
+
+RECONECTAR = "/api/reconectar"
+FICHERO_RECONECTAR = "reconectar.json"
+ENTRE_RECONEXIONES_S = 30
+ESPERA_GATEWAY_S = 20.0
+
+
+def _reiniciar_gateway() -> bool:
+    """Reinicia la unidad del gateway (sin `sudo`): `systemctl --user restart` o,
+    en macOS, `launchctl kickstart -k` (`lasecre/unidades.py`). `SECRE_SYSTEMCTL`
+    y `SECRE_UNIDAD_GATEWAY` lo cambian (las demos, uno falso)."""
+    from lasecre import unidades
+
+    return unidades.gestor_desde_os().reiniciar(
+        [os.environ.get("SECRE_UNIDAD_GATEWAY") or "lasecre-gateway.service"])
+
+
+def _sondear_conexiones() -> bool:
+    """La sonda de cada conexión (`secre-conexiones sondear`); `SECRE_SONDEAR` la cambia."""
+    orden = (os.environ["SECRE_SONDEAR"].split() if os.environ.get("SECRE_SONDEAR") else
+             [sys.executable, str(Path(__file__).resolve().parent / "secre-conexiones"), "sondear"])
+    try:
+        return subprocess.run(orden, capture_output=True, timeout=90, check=False).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def reconectar(datos, raiz: Path, *, reiniciar=None, sondear=None,
+               espera_s: float = ESPERA_GATEWAY_S) -> tuple[int, dict]:
+    """`POST /api/reconectar` `{uid}` (contrato de la app §5.2): si la secre no da
+    señales, reinicia el gateway y espera su latido; siempre vuelve a probar las
+    conexiones. Idempotente por `uid`; 429 si se intentó hace menos de 30 s."""
+    from lasecre import caidas
+    from lasecre.util.fs import escribir_atomico
+
+    datos = datos if isinstance(datos, dict) else {}
+    uid = _texto(datos, "uid", 64)
+    if not re.fullmatch(r"[0-9A-Za-z-]{8,64}", uid or ""):
+        raise Invalido("«uid» no válido")
+    ruta = Path(raiz) / FICHERO_RECONECTAR
+    try:
+        previo = json.loads(ruta.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        previo = {}
+    hechas = previo.get("uids") if isinstance(previo.get("uids"), dict) else {}
+    if uid in hechas:
+        return 200, hechas[uid]
+    ahora = time.time()
+    ultimo = float(previo.get("ultimo") or 0)
+    if ahora - ultimo < ENTRE_RECONEXIONES_S:
+        return 429, {"ok": False, "error": "Acabo de intentarlo; espera un poco.",
+                     "reintentar_en": int(ENTRE_RECONEXIONES_S - (ahora - ultimo)) + 1}
+    escribir_atomico(ruta, json.dumps({"ultimo": ahora, "uids": hechas}))
+    hecho = []
+    if caidas.servicios(raiz)["secre"]["estado"] != "bien":
+        antes = datetime.now(timezone.utc)
+        (reiniciar or _reiniciar_gateway)()
+        hecho.append("secre")
+        fin = time.monotonic() + espera_s
+        while time.monotonic() < fin:
+            latido = caidas.ultimo_latido(raiz)
+            if latido is not None and latido >= antes.replace(microsecond=0):
+                break
+            time.sleep(0.25)
+    (sondear or _sondear_conexiones)()
+    hecho.append("conexiones")
+    respuesta = {"ok": True, "hecho": hecho, "servicios": caidas.servicios(raiz)}
+    hechas = {**dict(list(hechas.items())[-20:]), uid: respuesta}
+    escribir_atomico(ruta, json.dumps({"ultimo": ahora, "uids": hechas}, ensure_ascii=False))
+    return 200, respuesta
+
+
+def _texto(datos: dict, nombre: str, maximo: int, obligatorio: bool = False) -> str:
+    valor = datos.get(nombre)
+    if valor is None and not obligatorio:
+        return ""
+    if not isinstance(valor, str) or (obligatorio and not valor.strip()):
+        raise Invalido(f"«{nombre}» tiene que ser texto")
+    if len(valor) > maximo:
+        raise Invalido(f"«{nombre}» es demasiado largo")
+    return valor.strip()
+
+
+def _webhook(ruta: str, cuerpo: str, request_id: str, perfil: Path, url: str) -> bool:
+    """POST firmado (como `secre-evento`) a la ruta `ruta` del webhook local.
+    False si no hay ruta, el gateway no escucha o lo rechaza."""
+    try:
+        rutas = json.loads((perfil / "webhook_subscriptions.json").read_text(encoding="utf-8"))
+        secreto = rutas[ruta]["secret"].encode()
+    except (OSError, ValueError, KeyError, TypeError):
+        print(f"webhook: falta la ruta «{ruta}»", file=sys.stderr)
+        return False
+    marca = str(int(time.time()))
+    firma = hmac.new(secreto, f"{marca}.{cuerpo}".encode(), hashlib.sha256).hexdigest()
+    peticion = urllib.request.Request(
+        f"{url}/webhooks/{ruta}", data=cuerpo.encode(), method="POST",
+        headers={"Content-Type": "application/json", "X-Webhook-Signature-V2": firma,
+                 "X-Webhook-Timestamp": marca, "X-Request-ID": request_id})
+    try:
+        with urllib.request.urlopen(peticion, timeout=10) as respuesta:
+            if not 200 <= respuesta.status < 300:
+                return False
+            try:
+                estado = json.loads(respuesta.read() or b"{}").get("status")
+            except (ValueError, AttributeError):
+                estado = None
+            return estado != "duplicate"
+    except (urllib.error.URLError, OSError) as fallo:
+        print(f"webhook {ruta}: el gateway no respondió: {type(fallo).__name__}", file=sys.stderr)
+        return False
+
+
+def despertar_gateway(id: str, perfil: Path = PERFIL, url: str = WEBHOOK) -> bool:
+    """Avisa al gateway por la ruta `compartido` del webhook local. Solo viaja
+    el id: el contenido está en la bandeja."""
+    from lasecre import compartido
+
+    # Un X-Request-ID por intento: Hermes descarta una hora los ids repetidos y
+    # la bandeja ya evita meterlo dos veces.
+    return _webhook(compartido.RUTA_WEBHOOK, json.dumps({"id": id}),
+                    f"compartido-{id}-{secrets.token_hex(4)}", perfil, url)
+
+
+# --- el chat de la app (Ola 1) ---------------------------------------------------------
+
+
+def despertar_chat(registro: dict, perfil: Path = PERFIL, url: str = WEBHOOK) -> bool:
+    """Avisa al gateway de un mensaje nuevo del chat de la app por la ruta
+    `chat-app`. Solo viajan `uid` y `seq`: el texto está en `chat.sqlite3`."""
+    from lasecre import chat_app
+
+    seq = int(registro["seq"])
+    return _webhook(chat_app.RUTA_WEBHOOK, json.dumps({"uid": registro["uid"], "seq": seq}),
+                    f"chat-{seq}-{secrets.token_hex(4)}", perfil, url)
+
+
+def despertar_parada(tarea_id: str, perfil: Path = PERFIL, url: str = WEBHOOK) -> bool:
+    """Pide al gateway que pare la tarea `tarea_id` (o el turno, con `actual`)
+    por la ruta `chat-app`: corta el turno como `/stop`."""
+    from lasecre import chat_app
+
+    return _webhook(chat_app.RUTA_WEBHOOK, json.dumps({"parar": tarea_id}),
+                    f"parar-{secrets.token_hex(6)}", perfil, url)
+
+
+def tareas_navegador(consulta: dict, broker) -> dict:
+    """`GET /api/tareas?vivas=1`."""
+    tareas = broker.tareas()
+    if consulta.get("vivas", [""])[0] == "1":
+        tareas = [t for t in tareas if t.get("estado") in ESTADOS_VIVOS]
+    return {"ok": True, "tareas": tareas}
+
+
+def parar_tarea(tarea_id: str, broker, cola, despertar=None) -> tuple[int, dict]:
+    """`POST /api/tareas/<id>/parar`: lo aprobado sin ejecutar se anula aquí y
+    el turno lo corta el gateway."""
+    if tarea_id != "actual":
+        tarea = next((t for t in broker.tareas() if t.get("id") == tarea_id), None)
+        if tarea is None:
+            return 404, {"ok": False, "error": "No encuentro esa tarea"}
+        if tarea.get("estado") not in ESTADOS_VIVOS:
+            return 409, {"ok": False, "error": "Esa tarea ya ha acabado"}
+    anuladas = cola.cancelar_pendientes()
+    for id_ in anuladas:
+        broker.publicar("estado", {"aprobacion": {"id": id_, "estado": "cancelada"}})
+    if not (despertar or despertar_parada)(tarea_id):
+        return 503, {"ok": False, "aprobaciones_anuladas": anuladas,
+                     "error": "Tu ordenador no responde y no he podido parar la tarea"}
+    return 202, {"ok": True, "estado": "parando", "aprobaciones_anuladas": anuladas}
+
+
+def _uid_chat(datos: dict) -> str:
+    uid = _texto(datos, "uid", 64, True)
+    if not UID_CHAT.fullmatch(uid):
+        raise Invalido("«uid» no válido")
+    return uid
+
+
+_ENTREGA_CHAT = threading.Lock()
+
+
+def repartir_chat(diario, despertar=None):
+    """También tras reiniciar. No adelantar mensajes ni repetir un uid ya aceptado."""
+    with _ENTREGA_CHAT:
+        for registro in diario.sin_entregar(datetime.now(timezone.utc)):
+            if not (despertar or despertar_chat)(registro):
+                break
+            diario.marcar_entregado(registro["uid"])
+
+
+def chat_mensaje(datos, raiz: Path, broker, despertar=None) -> tuple[int, dict]:
+    """`POST /api/chat/mensajes`: al diario (idempotente por `uid`) y aviso al
+    gateway. 202 con `en_cola` si el gateway no se enteró; un reintento del
+    mismo `uid` vuelve a despertarlo hasta que se entere."""
+    from lasecre import chat_app
+
+    if not isinstance(datos, dict):
+        raise Invalido("el cuerpo es un objeto JSON")
+    uid = _uid_chat(datos)
+    from lasecre import chat_adjuntos
+
+    texto = _texto(datos, "texto", chat_app.MAX_TEXTO) or _texto(
+        datos, "audio_transcrito", chat_app.MAX_TEXTO)
+    crudos = datos.get("adjuntos") or []
+    if not isinstance(crudos, list) or len(crudos) > MAX_ADJUNTOS \
+            or not all(isinstance(a, dict) for a in crudos):
+        raise Invalido(f"«adjuntos» es una lista de hasta {MAX_ADJUNTOS} objetos")
+    # Solo lo subido por `POST /api/chat/adjuntos`: ni rutas ni tipos de la app.
+    almacen, adjuntos = chat_adjuntos.Adjuntos(raiz), []
+    for crudo in crudos:
+        ficha = almacen.resolver(crudo.get("id"))
+        if ficha is None:
+            raise Invalido("un adjunto no existe o ha caducado")
+        adjuntos.append({k: ficha[k] for k in ("id", "nombre", "tipo", "bytes")})
+    if not texto and not adjuntos:
+        raise Invalido("el mensaje está vacío")
+    diario = chat_app.DiarioChat(raiz)
+    try:
+        registro, nuevo = diario.registrar_entrada(uid, texto, adjuntos=adjuntos)
+    except chat_app.SecretoEnDiario as error:
+        raise Invalido(str(error)) from None
+    if nuevo:
+        broker.publicar("entrada", registro)
+    entregado = registro["entregado"]
+    if nuevo and texto and not adjuntos and _propuesta_atendida(raiz, texto):
+        # Una opción de una propuesta de vigilar («Avísame cuando conteste
+        # Rosa»): la resuelve la caja sin despertar al modelo.
+        diario.marcar_entregado(uid)
+        entregado = True
+    if not entregado:
+        repartir_chat(diario, despertar)
+        entregado = bool((diario.entrada(uid) or {}).get("entregado"))
+    return 202, {"ok": True, "seq": registro["seq"], "uid": uid,
+                 "estado": "entregado" if entregado else "en_cola", "duplicado": not nuevo}
+
+
+def _propuesta_atendida(raiz: Path, texto: str) -> bool:
+    from lasecre import propuestas
+
+    try:
+        return propuestas.atender(raiz, texto) is not None
+    except Exception as fallo:  # noqa: BLE001 — si falla, que lo vea el modelo
+        print(f"api: propuesta falló: {type(fallo).__name__}", file=sys.stderr)
+        return False
+
+
+def _entero(consulta: dict, nombre: str, defecto: int | None) -> int | None:
+    crudo = consulta.get(nombre, [None])[0]
+    if crudo in (None, ""):
+        return defecto
+    if not re.fullmatch(r"\d{1,15}", crudo):
+        raise Invalido(f"«{nombre}» es un entero")
+    return int(crudo)
+
+
+def chat_historial(consulta: dict, raiz: Path) -> dict:
+    """`GET /api/chat/historial?antes=<seq>&limite=<n>`."""
+    from lasecre import chat_app
+
+    diario = chat_app.DiarioChat(raiz)
+    eventos = diario.historial(antes=_entero(consulta, "antes", None),
+                               limite=_entero(consulta, "limite", 50))
+    return {"ok": True, "eventos": eventos, "ultimo_seq": diario.ultimo_seq()}
+
+
+def sse(tipo: str, datos: dict, id_: int | None = None) -> bytes:
+    """Un evento SSE. Los datos van en una línea (JSON sin saltos)."""
+    cabeza = f"id: {id_}\n" if id_ is not None else ""
+    return f"{cabeza}event: {tipo}\ndata: {json.dumps(datos, ensure_ascii=False)}\n\n".encode()
+
+
+def secreto_interno(perfil: Path = PERFIL) -> bytes | None:
+    """El secreto de la ruta `chat-app` del webhook: firma lo del gateway."""
+    from lasecre import chat_app
+
+    try:
+        rutas = json.loads((perfil / "webhook_subscriptions.json").read_text(encoding="utf-8"))
+        valor = rutas[chat_app.RUTA_WEBHOOK]["secret"]
+        return valor.encode() if isinstance(valor, str) and valor else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def firma_valida(secreto: bytes | None, marca: str | None, firma: str | None, cuerpo: bytes,
+                 ahora: float | None = None) -> bool:
+    """¿`firma` es el HMAC-SHA256 de `<marca>.<cuerpo>` con `secreto`, y la
+    marca es de hace menos de `VENTANA_FIRMA_S`?"""
+    if not secreto or not marca or not firma or not re.fullmatch(r"\d{1,12}", marca):
+        return False
+    if abs((time.time() if ahora is None else ahora) - int(marca)) > VENTANA_FIRMA_S:
+        return False
+    esperada = hmac.new(secreto, marca.encode() + b"." + cuerpo, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(esperada.encode(), firma.strip().encode())
+
+
+def _segmento_de(payload: dict) -> tuple[str, int]:
+    n = payload.get("n")
+    return str(payload.get("turno") or ""), n if isinstance(n, int) else 0
+
+
+def _segmento_cerrado(snapshot: dict, cerrados: set, diario) -> bool:
+    """El `final` del segmento del snapshot ya está en el diario (volcado o
+    recién escrito): mandarlo pintaría una burbuja que nunca se cierra. Un
+    snapshot sin `n` (el plugin de antes) no se puede casar: va siempre."""
+    n = snapshot.get("n")
+    if not isinstance(n, int):
+        return False
+    clave = (str(snapshot.get("turno") or ""), n)
+    if clave in cerrados:
+        return True
+    return any(_segmento_de(e.get("payload") or {}) == clave
+               for e in diario.historial(limite=20) if e["tipo"] == "final")
+
+
+def evento_interno(datos, broker, fotogramas=None) -> tuple[int, dict]:
+    """Lo que empuja el gateway, al bus del chat. `final` y `tarjeta` ya están
+    en el diario: llevan su `seq` y el SSE los lee de allí. El JPEG de un
+    `fotograma` se queda en `fotogramas` (memoria) y al bus va su `url`."""
+    if not isinstance(datos, dict):
+        raise Invalido("el cuerpo es un objeto JSON")
+    tipo, carga = datos.get("tipo"), datos.get("datos")
+    if tipo not in TIPOS_INTERNOS:
+        raise Invalido("«tipo» no es un evento del chat")
+    if not isinstance(carga, dict):
+        raise Invalido("«datos» es un objeto")
+    if tipo in ("final", "tarjeta") and (isinstance(carga.get("seq"), bool)
+                                         or not isinstance(carga.get("seq"), int)):
+        raise Invalido("un final o una tarjeta llevan su «seq»")
+    if tipo == "secreto" and not (isinstance(carga.get("cajita_id"), str)
+                                  and isinstance(carga.get("token"), str)):
+        raise Invalido("un secreto lleva «cajita_id» y «token»")
+    if tipo == "tarea" and not (isinstance(carga.get("id"), str)
+                                and isinstance(carga.get("estado"), str)):
+        raise Invalido("una tarea lleva «id» y «estado»")
+    if tipo == "paso" and not isinstance(carga.get("tarea_id"), str):
+        raise Invalido("un paso lleva «tarea_id»")
+    if tipo in ("tarea", "fotograma"):
+        from lasecre.chat_app import admite_fotograma
+
+        if tipo == "tarea" and fotogramas is not None and not admite_fotograma(carga):
+            fotogramas.retirar(carga["id"])
+        if tipo == "fotograma" and any(t["id"] == carga.get("tarea_id") and not admite_fotograma(t)
+                                       for t in broker.tareas()):
+            return 200, {"ok": True, "conectados": broker.suscriptores()}
+    if tipo == "fotograma":
+        if fotogramas is None:
+            from lasecre.tareas_navegador import Fotogramas
+
+            fotogramas = Fotogramas()
+        try:
+            carga = fotogramas.poner(carga)
+        except ValueError as error:
+            raise Invalido(str(error)) from None
+    conectados = broker.suscriptores()
+    broker.publicar(tipo, carga)
+    return 200, {"ok": True, "conectados": conectados}
+
+
+class AprobacionNoVale(Exception):
+    """La solicitud ya no admite esa decisión (caducada, resuelta, sin huella)."""
+
+
+class AprobadorAlmacen:
+    """Las aprobaciones de la app por el mismo camino que los botones de
+    Telegram (`aprobaciones.Resolutor`): huella, permiso y `resolver_si_viva`."""
+
+    def __init__(self, db: Path, raiz: Path | None = None, canal=None) -> None:
+        self.db = db
+        self.raiz = Path(raiz) if raiz is not None else Path(db).parent
+        # `canal()`: el de las tarjetas de Telegram (`avisos.Repartidor`).
+        self._canal = canal
+
+    def consultar(self, id_: str) -> dict | None:
+        from lasecre.almacen import Almacen, EstadoSolicitud, TipoSolicitud
+        from lasecre.permisos import es_irreversible
+
+        with Almacen(self.db) as almacen:
+            s = almacen.solicitud(id_)
+        if s is None or s.tipo is not TipoSolicitud.APROBACION or s.accion is None:
+            return None
+        info = {"irreversible": es_irreversible(s.accion), "resuelta": False}
+        if s.estado in (EstadoSolicitud.CONCEDIDA, EstadoSolicitud.RECHAZADA):
+            info.update(resuelta=True, decision="aprobar" if s.estado == EstadoSolicitud.CONCEDIDA else "rechazar")
+        elif not s.pendiente(datetime.now(timezone.utc)):
+            info["caducada"] = True
+        return info
+
+    def resolver(self, id_: str, decision: str) -> str:
+        from lasecre import aprobaciones
+        from lasecre import botones as _botones
+        from lasecre.almacen import Almacen
+
+        with Almacen(self.db) as almacen:
+            s = almacen.solicitud(id_)
+            if s is None:
+                raise AprobacionNoVale("Esa solicitud ya no existe")
+            accion = aprobaciones.APROBAR if decision == "aprobar" else aprobaciones.RECHAZAR
+            try:
+                resultado = aprobaciones.Resolutor(almacen)(
+                    accion, {"solicitud": id_, "huella": s.huella or ""}, s.propietario,
+                    datetime.now(timezone.utc))
+            except _botones.NoVale as error:
+                raise AprobacionNoVale(str(error)) from None
+            self._cerrar_tarjeta(almacen.solicitud(id_) or s)
+        return resultado
+
+    def _cerrar_tarjeta(self, solicitud) -> None:
+        """La tarjeta viva de Telegram, sin botones y con cómo acabó. Ya está
+        resuelta: si falla, solo se apunta (el plugin la cierra igual al ver
+        que la espera ya no está viva)."""
+        from lasecre import aprobaciones
+        from lasecre.instancia import PROPIETARIO_APP
+
+        if solicitud.propietario == PROPIETARIO_APP:
+            return  # una instancia sin Telegram: no hay tarjeta que cerrar
+        try:
+            canal = self._canal() if self._canal is not None else self._canal_telegram()
+            if canal is not None and getattr(canal, "tarjetas", False):
+                aprobaciones.cerrar(self.raiz, solicitud, datetime.now(timezone.utc), canal)
+        except Exception as fallo:  # noqa: BLE001 — la aprobación ya vale
+            print(f"api: no pude cerrar la tarjeta de Telegram: {type(fallo).__name__}",
+                  file=sys.stderr)
+
+    def _canal_telegram(self):
+        from lasecre import avisos
+
+        return avisos.Repartidor(self.raiz).canal
+
+
+def estado_aprobacion(id_, aprobador, cola):
+    info = aprobador.consultar(id_)
+    if not info or info.get("caducada"):
+        return {"ok": True, "id": id_, "estado": "caducada"}
+    if info["resuelta"]:
+        return {"ok": True, "id": id_, "estado": "ejecutada", "decision": info.get("decision")}
+    previa = cola.estado(id_)
+    if previa and previa["estado"] in ("pendiente_deshacer", "ejecutando", "fallida"):
+        return {"ok": True, **previa}
+    return {"ok": True, "id": id_, "estado": "pendiente"}
+
+
+def aprobacion(id_: str, deshacer: bool, datos, aprobador, cola, dispositivo=None) -> tuple[int, dict]:
+    """`POST /api/aprobaciones/<id>[/deshacer]` por `ColaDeshacer`: lo
+    irreversible aprobado espera 10 s (202); lo demás va ya (200)."""
+    from lasecre import chat_app
+
+    info = aprobador.consultar(id_)
+    if info is None:
+        return 404, {"ok": False, "error": "esa aprobación no existe"}
+    previa = cola.estado(id_)
+    if deshacer:
+        r = cola.deshacer(id_)
+        if r["estado"] == "desconocida":
+            if info["resuelta"]:
+                return 200, {"ok": True, "id": id_, "estado": "ya_ejecutada"}
+            return 409, {"ok": False, "error": "no hay nada que deshacer"}
+        return 200, {"ok": r["estado"] != "fallida", **r}
+    if not isinstance(datos, dict):
+        raise Invalido("el cuerpo es un objeto JSON")
+    decision = _texto(datos, "decision", 20, True)
+    if decision not in chat_app.DECISIONES:
+        raise Invalido("«decision» es aprobar o rechazar")
+    if info.get("caducada"):
+        return 409, {"ok": False, "error": "La solicitud ha caducado"}
+    if info["irreversible"] and decision == "aprobar":
+        if dispositivo is None or dispositivo.plataforma != "ios" or datos.get("confirmacion") != id_:
+            return 403, {"ok": False, "error": "Confirma esta acción en la app de la secre, actualizada, en tu iPhone emparejado"}
+    if info["resuelta"] and (previa is None or previa["estado"] != "pendiente_deshacer"):
+        return 200, {"ok": True, "id": id_, "estado": "ejecutada", "repetida": True,
+                     "decision": info.get("decision")}
+    def ejecutar():
+        if info["irreversible"] and decision == "aprobar":
+            from lasecre.dispositivos import Dispositivos
+            from lasecre.rutas import Rutas
+            if not any(d.id == dispositivo.id for d in Dispositivos(Rutas().raiz_estado).lista()):
+                raise AprobacionNoVale("El iPhone se desvinculó antes de confirmar la decisión")
+        return aprobador.resolver(id_, decision)
+
+    try:
+        r = cola.programar(id_, decision, irreversible=bool(info["irreversible"]), ejecutar=ejecutar)
+    except AprobacionNoVale as error:
+        return 409, {"ok": False, "error": str(error)}
+    return (202 if r["estado"] == "pendiente_deshacer" else 200), {"ok": True, **r}
+
+
+def recuperar_cajitas(diario, entorno, clave):
+    """Solo fichas de Naru que aún están pendientes. El token solo viaja por SSE."""
+    from lasecre import cajita
+
+    if not clave:
+        return
+    for evento in diario.historial(limite=100):
+        p = evento["payload"]
+        if evento["tipo"] != "tarjeta" or p.get("clase") != "necesito" or not p.get("cajita_id"):
+            continue
+        token = cajita.token_naru(clave, p["cajita_id"])
+        try:
+            ficha = entorno.cajitas.abrir(token, entorno.reloj())
+        except cajita.CajitaError:
+            continue
+        if not ficha.solicitud_id or ficha.solicitud_id != p.get("solicitud_id") or not entorno.solicitud_viva(ficha.solicitud_id):
+            continue
+        yield {"token": token, "cajita_id": ficha.id, "solicitud_id": ficha.solicitud_id,
+               "caduca_en": ficha.caduca_en.isoformat(), "host": ficha.host,
+               "campos": cajita.campos_publicos(ficha), "etiqueta": ficha.etiqueta, "turno": p.get("turno", "")}
+
+
+def secreto_inline(datos, token: str, entorno, raiz: Path, broker) -> tuple[int, dict]:
+    """`POST /api/secretos/<token>`: la cajita (`lasecre.cajita`) sin su
+    página. Un solo uso (410 después). Ni el valor ni el token salen de aquí:
+    al diario solo va `secreto_estado` con el id y el estado."""
+    from lasecre import cajita, chat_app
+
+    if not cajita.token_valido(token):
+        return 404, {"ok": False, "error": "esta cajita no existe"}
+    if not isinstance(datos, dict):
+        raise Invalido("el cuerpo es un objeto JSON")
+    accion = datos.get("accion") or "enviar"
+    if accion not in ("enviar", "cancelar"):
+        raise Invalido("«accion» es enviar o cancelar")
+    valores = datos.get("valores") or {}
+    if not isinstance(valores, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in valores.items()):
+        raise Invalido("«valores» es un objeto de textos")
+    try:
+        ficha = entorno.cajitas.abrir(token, entorno.reloj())
+    except cajita.CajitaError as error:
+        return getattr(error, "codigo", 400), {"ok": False, "error": str(error)}
+    # El Bearer ya prueba que viene de la app: el `csrf` del formulario es el de la ficha.
+    formulario = {"csrf": ficha.csrf, "accion": accion,
+                  **{f"c_{nombre}": valor for nombre, valor in valores.items()}}
+    if datos.get("guardar_pw") is True:
+        formulario["guardar_pw"] = "1"
+    if accion == "enviar":
+        try:
+            cajita._valores(ficha, formulario)
+        except cajita.CajitaError as error:
+            return 400, {"ok": False, "error": str(error)}
+    respuesta = cajita.atender_post(entorno, token, formulario, {})
+    if respuesta.codigo in (404, 410):
+        return respuesta.codigo, {"ok": False, "error": "esta cajita ya se usó o caducó"}
+    if respuesta.codigo == 200:
+        estado = "cancelada" if accion == "cancelar" else "entregada"
+    else:
+        estado = "error"
+    registro = chat_app.DiarioChat(raiz).registrar_salida(
+        "secreto_estado", {"cajita_id": ficha.id, "estado": estado})
+    broker.publicar("secreto_estado", registro)
+    if estado == "error":
+        return 500, {"ok": False, "cajita_id": ficha.id, "estado": estado,
+                     "error": "no se pudo entregar"}
+    return 200, {"ok": True, "cajita_id": ficha.id, "estado": estado}
+
+
+def plazos(raiz: Path, ahora: datetime | None = None, consulta: dict | None = None) -> dict:
+    """`GET /api/plazos[?ocultos=1]` (`lasecre.plazos_app.plazos`). Con `ocultos=1`,
+    solo los ocultos, para volver a mostrarlos."""
+    from lasecre import plazos_app
+
+    if (consulta or {}).get("ocultos", [""])[0] not in ("1", "true"):
+        return plazos_app.plazos(raiz, ahora)
+    todos = plazos_app.plazos(raiz, ahora, incluir_ocultos=True)
+    return {**todos, "plazos": [p for p in todos["plazos"] if p.get("oculto")]}
+
+
+# Lo que ve la app. Sin `accion`: es texto para el modelo («Pedir a la persona…», «arreglo nuestro»)
+# o una orden para la máquina; la web y el MCP la leen de `conexiones.resumen()`, no de aquí.
+CAMPOS_CONEXION = ("nombre", "tipo", "ok", "ultimo_ok", "ultimo_error", "error", "clase_error", "desde",
+                   "fallos_seguidos", "abierto", "nombre_visible", "servicio", "cuenta", "clase",
+                   "mensaje", "necesita_accion", "detalle", "conectar", "vieja", "logo", "se_prueba")
+
+
+# Gmail y Calendar de una instancia nueva: Composio, como mucho una vez por minuto.
+_CACHE_APPS: dict = {}
+CACHE_APPS_S = 60.0
+
+
+def _conexiones_apps(raiz: Path) -> list[dict]:
+    from lasecre import instancia, setup
+
+    if instancia.leer(raiz) is None:  # la caja de la persona: su inventario de siempre
+        return []
+    ahora = time.monotonic()
+    if _CACHE_APPS and ahora - _CACHE_APPS["en"] < CACHE_APPS_S:
+        return _CACHE_APPS["filas"]
+    filas = setup.conexiones_apps(setup.Entorno.desde_os())
+    _CACHE_APPS.update(en=ahora, filas=filas)
+    return filas
+
+
+def estado_conexiones(raiz: Path | None = None) -> dict:
+    """`GET /api/conexiones`: en una instancia nueva, Gmail y Calendar de Composio
+    primero; después el inventario de `lasecre.conexiones`, solo los campos de
+    la lista y el error pasado otra vez por `limpiar`."""
+    from lasecre import conexiones
+
+    filas = []
+    if raiz is not None:
+        try:
+            filas.extend({k: f[k] for k in CAMPOS_CONEXION if k in f} for f in _conexiones_apps(raiz))
+        except Exception as fallo:  # noqa: BLE001 — sin Composio, el inventario igual
+            print(f"conexiones: Composio falló: {type(fallo).__name__}", file=sys.stderr)
+    filas.extend(_fila_conexion(entrada) for entrada in conexiones.resumen())
+    if raiz is not None:  # legada o nueva: sin cliente de Composio, `_cuentas_composio` da []
+        try:
+            filas.extend(_filas_composio(raiz, filas))
+        except Exception as fallo:  # noqa: BLE001 — sin Composio, el inventario igual
+            print(f"conexiones: Composio falló: {type(fallo).__name__}", file=sys.stderr)
+    return {"ok": True, "conexiones": filas}
+
+
+def instancia_legada(raiz: Path) -> bool:
+    from lasecre import instancia
+
+    return instancia.leer(raiz) is None
+
+
+# Las cuentas de Composio en vivo, como mucho una lectura cada 30 s (se vacía al conectar).
+# Un fallo también se guarda, como lista vacía: sin Composio, lo local no espera en cada petición.
+_CACHE_CUENTAS: dict = {}
+CACHE_CUENTAS_S = 30.0
+PLAZO_CUENTAS_S = 5.0
+# El catálogo de Composio (hasta 60 s por página) se baja en segundo plano y de uno en uno;
+# si falla, no se vuelve a probar hasta pasado un minuto.
+_CATALOGO: dict = {"cerrojo": threading.Lock(), "fallo": None}
+REINTENTO_CATALOGO_S = 60.0
+
+
+def _cliente_composio(raiz: Path):
+    """El cliente de Composio de esta caja: la CLI (legado) o la clave del perfil."""
+    from lasecre import setup
+    from lasecre.composio import ClienteHTTP
+
+    if instancia_legada(raiz):
+        return _composio_legado()
+    clave = (setup.leer_env(setup.Entorno.desde_os().env).get("COMPOSIO_API_KEY") or "").strip()
+    return ClienteHTTP({"api_key": clave, "modo": "proyecto"}, timeout_s=15.0) if clave else None
+
+
+def _cuentas_composio(raiz: Path, fresco: bool = False) -> list[dict]:
+    ahora = time.monotonic()
+    if not fresco and _CACHE_CUENTAS and ahora - _CACHE_CUENTAS["en"] < CACHE_CUENTAS_S:
+        return _CACHE_CUENTAS["cuentas"]
+    try:
+        cliente = _cliente_composio(raiz)
+        cuentas = cliente._leer_cuentas(min(cliente.timeout_s, PLAZO_CUENTAS_S)) if cliente is not None else []
+    except Exception:
+        _CACHE_CUENTAS.update(en=ahora, cuentas=[])
+        raise
+    _CACHE_CUENTAS.update(en=ahora, cuentas=cuentas)
+    return cuentas
+
+
+def ruta_catalogo(raiz: Path) -> Path:
+    return Path(os.environ.get("SECRE_CATALOGO_COMPOSIO") or Path(raiz) / "composio-toolkits.json")
+
+
+def _catalogo_composio(raiz: Path) -> list[dict]:
+    return _catalogo_y_carga(raiz)[0]
+
+
+def _catalogo_y_carga(raiz: Path) -> tuple[list[dict], bool]:
+    """`(catálogo, cargando)` al momento: lo que haya en disco. Si falta o es viejo,
+    se baja en segundo plano (`_en_fondo`) y solo una descarga a la vez."""
+    from lasecre import conectar
+
+    ruta = ruta_catalogo(raiz)
+    lista, fresco = conectar.leer_catalogo(ruta)
+    if fresco:
+        return lista, False
+    fallo = _CATALOGO["fallo"]
+    cerrojo = _CATALOGO["cerrojo"]
+    if (fallo is None or time.monotonic() - fallo >= REINTENTO_CATALOGO_S) and cerrojo.acquire(blocking=False):
+        def bajar():
+            try:
+                cliente = _cliente_composio(raiz)
+                if cliente is None:
+                    raise RuntimeError("sin Composio")
+                toolkits = conectar.compactar_catalogo(conectar.bajar_toolkits(cliente._peticion))
+                conectar.guardar_catalogo(ruta, toolkits)
+                _CATALOGO["fallo"] = None
+            except Exception as error:  # noqa: BLE001 — sin catálogo, lo que hubiera
+                _CATALOGO["fallo"] = time.monotonic()
+                print(f"conexiones: el catálogo de Composio no bajó: {type(error).__name__}", file=sys.stderr)
+            finally:
+                cerrojo.release()
+
+        try:
+            _en_fondo(bajar)
+        except Exception:
+            cerrojo.release()
+            raise
+        lista, _ = conectar.leer_catalogo(ruta)
+    return lista or [], lista is None and cerrojo.locked()
+
+
+def _filas_composio(raiz: Path, filas: list[dict]) -> list[dict]:
+    """Lo conectado en Composio que el inventario no sigue (GitHub, Linear, Drive…), como apps."""
+    from lasecre import conectar, conexiones, setup
+
+    # Las que ya tienen su fila: las del inventario (legada) o Gmail y Calendar (`setup.conexiones_apps`).
+    seguidos = ({app for app, _ in conexiones.CONECTAR_APP.values()} if instancia_legada(raiz)
+                else set(setup.APPS))
+    estado = conectar.estado_cuentas(_cuentas_composio(raiz))
+    if not any(e["activas"] for a, e in estado.items() if a not in seguidos):
+        return []
+    nombres = {t["id"]: t for t in _catalogo_composio(raiz)}
+    ya = {f.get("nombre") for f in filas}
+    salida = []
+    for app, e in sorted(estado.items()):
+        if not e["activas"] or app in seguidos or app in ya:
+            continue
+        t = nombres.get(app) or {}
+        visible = str(t.get("nombre") or app.replace("_", " ").capitalize())
+        salida.append({"nombre": app, "tipo": "oauth", "ok": True, "error": "", "nombre_visible": visible,
+                       "servicio": app, "cuenta": None, "clase": "app", "mensaje": "Conectada",
+                       "necesita_accion": False, "logo": t.get("logo"), "se_prueba": False,
+                       "detalle": f"{visible} está conectada. La secre la usa cuando se lo pides.",
+                       "conectar": None, "vieja": False})
+    return salida
+
+
+def _fila_conexion(entrada: dict) -> dict:
+    from lasecre import conexiones
+
+    completa = {**entrada, **conexiones.para_la_app(entrada)}
+    fila = {k: completa.get(k) for k in CAMPOS_CONEXION if k in completa}
+    fila["error"] = conexiones.limpiar(str(entrada.get("error") or ""))
+    fila["ok"] = not entrada.get("clase_error")
+    return fila
+
+
+def sondear_una(nombre: str) -> None:
+    """La sonda de una conexión por el mismo camino que el timer (`secre-conexiones`)."""
+    script = Path(__file__).resolve().parent / "secre-conexiones"
+    try:
+        subprocess.run([sys.executable, str(script), "sondear", "--solo", nombre], capture_output=True,
+                       timeout=PLAZO_PROBAR_S, check=False, env=os.environ.copy())
+    except subprocess.TimeoutExpired:
+        print(f"conexiones: la sonda de {nombre} no acabó a tiempo", file=sys.stderr)
+
+
+def probar_conexion(nombre: str) -> tuple[int, dict]:
+    """`POST /api/conexiones/<id>/probar`: lanza su sonda y devuelve la fila nueva."""
+    from lasecre import conexiones
+
+    if nombre not in conexiones.tabla_para_la_app() and nombre not in conexiones.leer():
+        return 404, {"ok": False, "error": "Esa conexión no existe"}
+    if _sin_sonda(nombre):
+        return 409, {"ok": False, "error": "Esta solo se comprueba cuando la secre la usa"}
+    sondear_una(nombre)
+    entrada = conexiones.leer().get(nombre) or {"nombre": nombre}
+    return 200, {"ok": True, "conexion": _fila_conexion({**entrada, "nombre": nombre})}
+
+
+def _composio_legado():
+    from lasecre.composio import ClienteHTTP
+
+    return ClienteHTTP.desde_config(timeout_s=15.0)
+
+
+def _puede_conectar(raiz: Path) -> bool:
+    from lasecre import instancia, setup
+
+    try:
+        if instancia.leer(raiz) is None:
+            return _composio_legado() is not None
+        return bool(setup.leer_env(setup.Entorno.desde_os().env).get("COMPOSIO_API_KEY"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _sugeridas(raiz: Path, catalogo: list[dict], conectadas: set[str]) -> dict[str, str]:
+    """De los remitentes del correo que ya indexa la secre (`correo-hilos.json`)."""
+    from lasecre import conectar
+
+    try:
+        hilos = json.loads((Path(raiz) / "correo-hilos.json").read_text(encoding="utf-8")).get("hilos") or {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+    valores = hilos.values() if isinstance(hilos, dict) else []
+    return conectar.sugeridas(conectar.remitentes(v for v in valores if isinstance(v, dict)), catalogo,
+                              conectadas, datetime.now(timezone.utc))
+
+
+def conexiones_disponibles(raiz: Path, consulta: dict | None = None) -> dict:
+    """`GET /api/conexiones/disponibles?q=&pagina=&por_pagina=`: el catálogo entero con
+    `conectada` en vivo de Composio y las sugeridas, filtrado y por páginas."""
+    from lasecre import conectar
+
+    consulta = consulta or {}
+    filas = estado_conexiones(raiz)["conexiones"]
+    puede = _puede_conectar(raiz)
+    cuentas, toolkits, cargando = {}, [], False
+    if puede:
+        try:
+            cuentas = conectar.estado_cuentas(_cuentas_composio(raiz))
+        except Exception as fallo:  # noqa: BLE001 — sin Composio, lo propio igual
+            print(f"conexiones: Composio falló: {type(fallo).__name__}", file=sys.stderr)
+        try:
+            toolkits, cargando = _catalogo_y_carga(raiz)
+        except Exception as fallo:  # noqa: BLE001
+            print(f"conexiones: sin catálogo de Composio: {type(fallo).__name__}", file=sys.stderr)
+    conectadas = {a for a, e in cuentas.items() if e["activas"]}
+    if not toolkits:  # sin catálogo (bajándose o sin red): lo de siempre y lo conectado
+        toolkits = [{"id": app, "nombre": ficha[0], "auth": "oauth", "categoria": "Otras", "rango": i}
+                    for i, (app, ficha) in enumerate(conectar.APPS.items())]
+        toolkits += [{"id": app, "nombre": app.replace("_", " ").capitalize(), "auth": "oauth",
+                      "categoria": "Otras", "rango": len(toolkits) + i}
+                     for i, app in enumerate(sorted(conectadas - set(conectar.APPS)))]
+    lista = conectar.catalogo(toolkits, cuentas, filas, _sugeridas(raiz, toolkits, conectadas), puede)
+    q = (consulta.get("q") or [""])[0][:80]
+    pagina = _entero(consulta, "pagina", 1) or 1
+    por_pagina = _entero(consulta, "por_pagina", conectar.POR_PAGINA) or conectar.POR_PAGINA
+    return {"ok": True, "cargando": cargando, **conectar.buscar(lista, q, pagina, por_pagina)}
+
+
+def estado_conexion(objetivo: str, consulta: dict, raiz: Path) -> tuple[int, dict]:
+    """`GET /api/conexiones/<app o id>/estado?cuenta=&esperar=`: tras volver del permiso,
+    sondea Composio en vivo hasta ACTIVE (como mucho `esperar` s, tope 20). Si era volver
+    a conectar una fila del inventario y quedó activa, la sonda la pone al día."""
+    from lasecre import conectar, conexiones
+
+    app = conexiones.CONECTAR_APP[objetivo][0] if objetivo in conexiones.CONECTAR_APP else objetivo
+    cuenta = (consulta.get("cuenta") or [""])[0][:80] or None
+    esperar = max(0, min(_entero(consulta, "esperar", 0) or 0, int(conectar.ESPERA_ACTIVA_S)))
+    try:
+        estado = conectar.esperar_activa(lambda: _cuentas_composio(raiz, fresco=True), app, cuenta=cuenta,
+                                         plazo_s=esperar) if cuenta else None
+        activas = conectar.estado_cuentas(_cuentas_composio(raiz, fresco=True)).get(app, {}).get("activas", 0)
+    except Exception as fallo:  # noqa: BLE001
+        print(f"conexiones: Composio falló: {type(fallo).__name__}", file=sys.stderr)
+        return 502, {"ok": False, "error": "Composio no responde ahora; prueba en un rato"}
+    if estado is None:
+        estado = "activa" if activas else "ninguna"
+    if estado == "activa" and objetivo in conexiones.CONECTAR_APP and not _sin_sonda(objetivo):
+        _en_fondo(lambda: sondear_una(objetivo))  # la sonda tarda: la petición no la espera
+    _CACHE_APPS.clear()
+    return 200, {"ok": True, "estado": estado, "conectada": activas > 0}
+
+
+def conectar_app(objetivo: str, datos: dict, raiz: Path) -> tuple[int, dict]:
+    """`POST /api/conexiones/<app o id>/conectar` → `{ok, url}` con el enlace de Composio.
+    `<app>` es un toolkit del catálogo (cuenta nueva); `<id>`, una fila del inventario
+    (volver a conectar esa cuenta). La URL y el cuerpo no van al log."""
+    from lasecre import conectar, conexiones, instancia, setup
+    from lasecre.composio import ComposioError
+
+    if not isinstance(datos, dict):
+        raise Invalido("el cuerpo tiene que ser un objeto")
+    try:
+        volver = conectar.volver_valido(datos.get("volver"))
+    except ValueError as error:
+        raise Invalido(str(error)) from None
+    gestionada = False
+    try:
+        if objetivo in conexiones.CONECTAR_APP:
+            app, alias = conexiones.CONECTAR_APP[objetivo]
+        elif objetivo in conectar.APPS:
+            app, alias = objetivo, None
+        else:
+            catalogo, cargando = _catalogo_y_carga(raiz) if _puede_conectar(raiz) else ([], False)
+            ficha = next((t for t in catalogo if t["id"] == objetivo), None)
+            if ficha is None and cargando:
+                return 503, {"ok": False, "error": "Aún estoy cargando la lista de apps; prueba en unos segundos"}
+            if ficha is None or ficha.get("auth") != "oauth":
+                return 404, {"ok": False, "error": "Esa no se conecta desde la app"}
+            app, alias, gestionada = objetivo, None, True
+        if instancia.leer(raiz) is None:
+            cliente = _composio_legado()
+            if cliente is None:
+                raise conectar.NoSePuede("Composio no está configurado en tu ordenador")
+            url, cuenta = conectar.enlace_legado_cuenta(cliente, app, alias, volver,
+                                                        crear_gestionado=gestionada)
+        else:
+            ent = setup.Entorno.desde_os()
+            clave = setup.leer_env(ent.env).get("COMPOSIO_API_KEY")
+            if not clave:
+                raise conectar.NoSePuede("Falta la clave de Composio en tu ordenador")
+            url, cuenta = setup._enlace_conexion(ent, clave, app, volver), None
+            if not url:
+                raise ComposioError("sin enlace")
+    except conectar.NoSePuede as motivo:
+        return 409, {"ok": False, "error": str(motivo)}
+    except Exception as fallo:  # noqa: BLE001 — ComposioError, red o disco: nunca un 500
+        print(f"conexiones: Composio no dio el enlace: {type(fallo).__name__}", file=sys.stderr)
+        return 502, {"ok": False, "error": "Composio no responde ahora; prueba en un rato"}
+    _CACHE_APPS.clear()
+    _CACHE_CUENTAS.clear()
+    return 200, {"ok": True, "url": url, **({"cuenta": cuenta} if cuenta else {})}
+
+
+def tapar_log(texto: str) -> str:
+    """Una línea de log sin el token de ninguna cajita (`/s/…`, `/api/secretos/…`)
+    ni un código o token en la consulta."""
+    from lasecre.cajita import tapar_ruta
+
+    texto = SECRETO_EN_LOG.sub("/api/secretos/<oculto>", tapar_ruta(texto))
+    return LLAVE_EN_CONSULTA.sub(r"\1<oculto>", texto)
+
+
+def compartir_naru(datos, raiz: Path, broker, despertar=None):
+    """Solo la nota es una petición. La página recibida es un documento externo."""
+    from lasecre import chat_adjuntos, chat_app, compartido
+    from lasecre.util.fs import cerrojo
+
+    try:
+        pedido = compartido.validar(datos)
+    except compartido.Invalido as error:
+        raise Invalido(str(error)) from None
+    with cerrojo(raiz / "compartir-naru.lock"):
+        anterior = chat_app.DiarioChat(raiz).entrada(pedido.uid)
+        if anterior:
+            adjuntos = anterior.get("adjuntos", [])
+        else:
+            almacen = chat_adjuntos.Adjuntos(raiz)
+            adjuntos = [almacen.guardar(a.nombre, a.tipo, a.datos) for a in pedido.adjuntos]
+            pagina = "\n".join(x for x in (pedido.titulo, pedido.url, pedido.texto) if x)
+            if pagina:
+                adjuntos.append(almacen.guardar("contenido-externo.txt", "text/plain", pagina.encode()))
+        texto = pedido.nota or "He compartido un archivo desde el iPhone."
+        return chat_mensaje({"uid": pedido.uid, "texto": texto, "adjuntos": adjuntos},
+                            raiz, broker, despertar)
+
+
+def compartir(datos, raiz: Path, despertar=despertar_gateway,
+              ahora: datetime | None = None) -> tuple[int, dict]:
+    """`POST /api/compartir`: a la bandeja y aviso al gateway. 202 siempre que
+    quede guardado; `en_cola` si el gateway no se enteró ahora."""
+    from lasecre import compartido
+
+    try:
+        pedido = compartido.validar(datos)
+    except compartido.Invalido as error:
+        raise Invalido(str(error)) from None
+    c, repetido = compartido.Bandeja(raiz).guardar(pedido, ahora or datetime.now(timezone.utc))
+    if repetido and c.entregado is not None:
+        return 202, {"ok": True, "id": c.id, "estado": "entregado"}
+    estado = "entregado" if despertar(c.id) else "en_cola"
+    return 202, {"ok": True, "id": c.id, "estado": estado}
+
+
+def duracion_audio(ruta: Path) -> float | None:
+    """Segundos del audio según ffprobe; None si no lo sabe (sin ffprobe o ilegible)."""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                            "-of", "csv=p=0", str(ruta)], capture_output=True, text=True,
+                           timeout=15, check=False)
+        return float(r.stdout.strip()) if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def _extension_audio(tipo: str) -> str:
+    return ".wav" if "wav" in tipo else ".aac" if tipo == "audio/aac" else ".m4a"
+
+
+def transcribir(audio: bytes, tipo: str, script: Path | None = None,
+                timeout: float = TIMEOUT_DICTADO, duracion=None, cerrojo=None,
+                espera: float = ESPERA_DICTADO_S) -> tuple[int, dict]:
+    """`POST /api/transcribir`: el audio a un temporal 0600, `nano-transcribe.sh`
+    y su texto de vuelta. `(código, JSON)`. El temporal se borra siempre."""
+    cerrojo = cerrojo or _DICTADO
+    if not cerrojo.acquire(timeout=espera):
+        return 503, {"ok": False, "error": NO_PUEDE}
+    carpeta = Path(tempfile.mkdtemp(prefix="secre-dictado-"))
+    try:
+        entrada = carpeta / f"audio{_extension_audio(tipo)}"
+        salida, via = carpeta / "texto.txt", carpeta / "via.txt"
+        fd = os.open(entrada, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(audio)
+        segundos = (duracion or duracion_audio)(entrada)
+        if segundos is not None and segundos > TOPE_DICTADO_S:
+            return 413, {"ok": False, "error": "El dictado pasa de 5 minutos"}
+        inicio = time.monotonic()
+        try:
+            proceso = subprocess.Popen(
+                [str(script or NANO), str(entrada), str(salida)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                env={**os.environ, "NANO_VIA": str(via)}, start_new_session=True)
+        except OSError as fallo:
+            print(f"transcribir: no arranca el script: {type(fallo).__name__}", file=sys.stderr)
+            return 503, {"ok": False, "error": NO_PUEDE}
+        try:
+            codigo = proceso.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            # ffmpeg, curl y transcribe-cli van en el mismo grupo: fuera todos.
+            try:
+                os.killpg(proceso.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            proceso.wait()
+            print("transcribir: el script tarda demasiado", file=sys.stderr)
+            return 503, {"ok": False, "error": NO_PUEDE}
+        ms = int((time.monotonic() - inicio) * 1000)
+        if codigo == 1:
+            return 422, {"ok": False, "error": "No se oye voz"}
+        texto = salida.read_text(encoding="utf-8", errors="replace").strip() \
+            if salida.exists() else ""
+        if codigo != 0 or not texto:
+            print(f"transcribir: el script sale con {codigo}", file=sys.stderr)
+            return 503, {"ok": False, "error": NO_PUEDE}
+        por = via.read_text().strip() if via.exists() else ""
+        return 200, {"ok": True, "texto": texto, "ms": ms, "modelo": MODELO_DICTADO,
+                     "via": por if por in ("gpu", "cpu") else "cpu"}
+    finally:
+        shutil.rmtree(carpeta, ignore_errors=True)
+        cerrojo.release()
+
+
+def registrar_dispositivo(datos, raiz: Path, dispositivo=None) -> dict:
+    from lasecre import apns
+
+    if not isinstance(datos, dict):
+        raise Invalido("el cuerpo es un objeto JSON")
+    app = _texto(datos, "app", 120)
+    if app == apns.NARU:
+        if dispositivo is None:
+            raise Invalido("La secre necesita un dispositivo emparejado")
+        if datos.get("desactivar") is True:
+            apns.Dispositivos(raiz).desvincular(dispositivo.id)
+            return {"ok": True}
+        emp = apns.emparejamiento()
+    elif dispositivo is not None:
+        raise Invalido("El registro de este dispositivo es de la secre")
+    try:
+        apns.Dispositivos(raiz).registrar(
+            _texto(datos, "apns", 200, True), _texto(datos, "entorno", 20, True),
+            nombre=_texto(datos, "nombre", 80), app=app, dispositivo=dispositivo.id if dispositivo else "",
+            version=_texto(datos, "version", 40))
+    except ValueError as error:
+        raise Invalido(str(error)) from None
+    if app == apns.NARU:
+        return {"ok": True, "clave": apns.b64url(apns.clave_naru(emp, dispositivo.id))}
+    return {"ok": True}
+
+
+def estado_ajustes(raiz: Path, ajustes=None) -> dict:
+    """Lo que devuelve `/api/ajustes`: los ajustes, los grupos en su orden,
+    las opciones de nivel y los dispositivos. Sin tokens ni clave."""
+    from lasecre import apns, avisos, pushes
+
+    ajustes = ajustes if ajustes is not None else avisos.Ajustes.leer()
+    dispositivos = sorted(apns.Dispositivos(raiz).todos().values(),
+                          key=lambda d: str(d.get("visto") or ""), reverse=True)
+    return {
+        "ok": True, **ajustes.como_dict(),
+        "grupos": [{"id": g, "nombre": pushes.SUBTITULOS.get(g, g), "auto": avisos.AUTO.get(g, "")}
+                   for g in avisos.ORDEN_GRUPOS],
+        "opciones": [{"id": n, "nombre": avisos.NOMBRES_NIVEL[n][0],
+                      "detalle": avisos.NOMBRES_NIVEL[n][1]} for n in avisos.NIVELES],
+        "dispositivo": {
+            "emparejado": apns.leer_emparejamiento() is not None,
+            "dispositivos": [{"nombre": str(d.get("nombre") or ""), "entorno": d["entorno"],
+                              "version": str(d.get("version") or ""),
+                              "visto": str(d.get("visto") or "")} for d in dispositivos]},
+    }
+
+
+def guardar_ajustes(datos, raiz: Path) -> dict:
+    """`POST /api/ajustes`: guarda los cambios y devuelve el estado nuevo."""
+    from lasecre import avisos
+
+    if not isinstance(datos, dict):
+        raise Invalido("el cuerpo es un objeto JSON")
+    try:
+        ajustes = avisos.guardar_ajustes(datos)
+    except avisos.AjustesInvalidos as error:
+        raise Invalido(str(error)) from None
+    return estado_ajustes(raiz, ajustes)
+
+
+# Una prueba a la vez y no más de una cada `ESPERA_PRUEBA` s, en este proceso.
+_PRUEBA = threading.Lock()
+_ULTIMA_PRUEBA = [float("-inf")]
+
+
+def canal_de_prueba(raiz: Path, ajustes):
+    """La app por APNs y nada más: la prueba no va a Bark."""
+    from lasecre import canales
+
+    return canales.CanalApns(raiz, agrupar=ajustes.agrupar)
+
+
+def probar(datos, raiz: Path, canal=None, ahora: datetime | None = None,
+           reloj=time.monotonic, dispositivo=None) -> tuple[int, dict]:
+    """`POST /api/prueba`: un aviso de prueba del grupo, con el nivel que le
+    tocaría ahora, solo por la app. No pasa por el `Libro`. `(código, JSON)`."""
+    from lasecre import apns, avisos, canales, eventos, pushes
+    from lasecre import bark as barks
+
+    if not isinstance(datos, dict):
+        raise Invalido("el cuerpo es un objeto JSON")
+    grupo = _texto(datos, "grupo", 20, True)
+    urgencia = _texto(datos, "urgencia", 20) or "normal"
+    if grupo not in avisos.ORDEN_GRUPOS:
+        raise Invalido("«grupo» no es uno de los grupos de avisos")
+    if urgencia not in ("normal", "alta"):
+        raise Invalido("«urgencia» es normal o alta")
+    if not _PRUEBA.acquire(blocking=False):
+        return 429, {"ok": False, "error": "ya hay una prueba en marcha"}
+    try:
+        if reloj() - _ULTIMA_PRUEBA[0] < ESPERA_PRUEBA:
+            return 429, {"ok": False, "error": "espera unos segundos entre pruebas"}
+        ahora = ahora or datetime.now(timezone.utc)
+        ajustes = avisos.Ajustes.leer()
+        nombre = pushes.SUBTITULOS.get(grupo, grupo)
+        elegido = avisos.NOMBRES_NIVEL.get(ajustes.nivel_de(grupo), ("", ""))[0]
+        evento = eventos.Evento(
+            clave=f"prueba:{grupo}", origen="app", grupo=grupo, titulo="Aviso de prueba",
+            urgencia=urgencia,
+            resumen=f"Así te llega ahora un aviso de {nombre} ({elegido.lower() or 'automático'}).")
+        if avisos.sin_push(evento, ajustes):
+            return 200, {"ok": True, "enviado": False, "nivel": "solo_app",
+                         "motivo": f"{nombre} está en «solo en la app»: no manda notificación"}
+        nivel = avisos.nivel(evento, ahora, ajustes=ajustes)
+        if dispositivo is not None:
+            canal = canales.CanalApns(raiz, agrupar=ajustes.agrupar, solo_dispositivo=dispositivo.id)
+        elif canal is None:
+            canal = canal_de_prueba(raiz, ajustes)
+        if not canal.disponible:
+            return 409, {"ok": False, "error": "la app no está emparejada o no hay dispositivos"}
+        push = pushes.push(evento, id_=f"prueba-{grupo}", nivel=nivel, app=ajustes.app_iphone)
+        _ULTIMA_PRUEBA[0] = reloj()
+        try:
+            canal.enviar(push)
+        except canales.SinConfigurar:
+            return 409, {"ok": False, "error": "la app no está emparejada o no hay dispositivos"}
+        except barks.BarkError as fallo:
+            print(f"api: la prueba no salió por APNs: {type(fallo).__name__}", file=sys.stderr)
+            return 502, {"ok": False, "error": "APNs no ha aceptado el aviso de prueba"}
+        interrupcion = apns.URGENCIAS.get(nivel, apns.URGENCIAS["active"])[0]
+        return 200, {"ok": True, "enviado": True, "nivel": nivel, "interrupcion": interrupcion,
+                     "noche": bool(ajustes.en_silencio(ahora))}
+    finally:
+        _PRUEBA.release()
+
+
+def regla_silenciar(fila):
+    """La regla de `avisos_regla` que calla los avisos como este: su grupo, su
+    origen y el título (y el repo, si lo hay). `None` si no saldría una que
+    case con el propio aviso."""
+    from lasecre import eventos, reglas_avisos, similitud
+
+    titulo = similitud.normalizar(fila.titulo) or similitud.normalizar(fila.clave)
+    if not titulo:
+        return None
+    repo = str((fila.contexto or {}).get("repo") or "").strip()
+    regla = reglas_avisos.Regla(
+        accion="silenciar", grupo=fila.grupo, origen=fila.origen, repo=repo,
+        palabras=(titulo,), nota=" ".join(f"Silenciado desde la app: {fila.titulo}".split())[:200])
+    ahora = datetime.now(timezone.utc)
+    return regla if regla.casa(eventos.como_evento(fila), ahora) else None
+
+
+def _en_fondo(tarea) -> None:
+    """Lanza `tarea` en un hilo daemon: la petición contesta sin esperarla."""
+    threading.Thread(target=tarea, name="avisos-borrar", daemon=True).start()
+
+
+def resolver_local(libro, fila):
+    """Pasa el aviso a `resuelto` en `eventos.sqlite3` y nada más (ni Gmail ni
+    los canales). Devuelve la fila resuelta."""
+    from lasecre import eventos
+
+    if fila.estado == "resuelto":
+        return fila
+    resuelta, _ = libro.registrar(eventos.como_evento(fila, estado="resuelto"),
+                                  datetime.now(timezone.utc))
+    return resuelta or fila
+
+
+def borrar_de_los_canales(fila, repartidor=None, raiz: Path | None = None) -> None:
+    """Quita el aviso ya resuelto de Bark y de la app (lo que hace
+    `Repartidor.resolver` después del cambio en local). Puede tardar: el push
+    de APNs es un subproceso. Los fallos van al log, sin secretos."""
+    from lasecre import avisos, canales
+    from lasecre import bark as barks
+
+    try:
+        rep = repartidor or avisos.Repartidor(raiz)
+        rep._borrar(fila)
+        if fila.enviado and not isinstance(rep.bark, canales.CanalEnrutado):
+            app = rep._app()
+            if app.disponible:
+                app.borrar(fila.bark_id or barks.id_de(fila.clave))
+    except Exception as fallo:  # noqa: BLE001 — el aviso ya está resuelto en local
+        print(f"api: no pude borrar el aviso de los canales: {type(fallo).__name__}",
+              file=sys.stderr)
+
+
+def responder(short_id: str, datos, raiz: Path, repartidor=None,
+              en_fondo=None) -> tuple[int, dict]:
+    """Lo que hace la caja con una respuesta de la app: `(código, JSON)`.
+    `resuelto` y `silenciar` resuelven en local antes de contestar y quitan
+    el aviso de Bark y de la app después, con `en_fondo` (un hilo daemon): la
+    app corta a los 12 s y el push de APNs puede tardar más."""
+    from lasecre import eventos, reglas_avisos
+
+    if not isinstance(datos, dict):
+        raise Invalido("el cuerpo es un objeto JSON")
+    accion = _texto(datos, "accion", 20, True)
+    if accion not in ("resuelto", "silenciar", "responder"):
+        raise Invalido("«accion» no es resuelto, silenciar ni responder")
+    texto = _texto(datos, "texto", eventos.MAX_RESPUESTA)
+    if accion == "responder" and not texto:
+        raise Invalido("«responder» lleva texto")
+    uid = _texto(datos, "uid", 64, True)
+    origen = _texto(datos, "origen", 20) or "app"
+    cuando = _texto(datos, "cuando", 40)
+    libro = eventos.Libro(raiz)
+    fila = libro.buscar(short_id)
+    if fila is None:
+        return 404, {"ok": False, "error": "el aviso no existe"}
+    if not re.fullmatch(r"[0-9A-Za-z-]{8,64}", uid) or origen not in eventos.ORIGENES_RESPUESTA:
+        raise Invalido("«uid» u «origen» no válidos")
+    try:
+        if cuando:
+            datetime.fromisoformat(cuando.replace("Z", "+00:00"))
+    except ValueError:
+        raise Invalido("«cuando» no es una fecha ISO 8601") from None
+
+    def estado() -> str:
+        actual = libro.buscar(fila.short_id)
+        return "resuelto" if actual is not None and actual.estado == "resuelto" else "abierto"
+
+    previa = libro.respuesta(uid)
+    if previa is not None:
+        return 200, {"ok": True, "estado": estado(), "repetida": True}
+    if accion == "silenciar":
+        regla = regla_silenciar(fila)
+        if regla is not None and regla not in reglas_avisos.leer():
+            reglas_avisos.anadir(regla)
+    if accion in ("resuelto", "silenciar") and fila.estado != "resuelto":
+        resuelta = resolver_local(libro, fila)
+        (en_fondo or _en_fondo)(lambda: borrar_de_los_canales(resuelta, repartidor, raiz))
+    try:
+        _, repetida = libro.responder(fila.short_id, uid=uid, accion=accion, texto=texto,
+                                      origen=origen, cuando=cuando)
+    except ValueError as error:
+        raise Invalido(str(error)) from None
+    return 200, {"ok": True, "estado": estado(), "repetida": repetida}
+
+
+AVISO_ACCION = re.compile(r"^/api/avisos/(?:ev_)?([a-z0-9]{8})/(accion|deshacer)/?$")
+PLAZO_UNO = re.compile(r"^/api/plazos/([^/]{1,300})/?$")
+PLAZO_OCULTAR = re.compile(r"^/api/plazos/([^/]{1,300})/(ocultar|mostrar)/?$")
+BANDEJA_FILTROS = "/api/bandeja/filtros"
+SILENCIO = "/api/silencio"
+BANDEJA_PREGUNTAR = "/api/bandeja/preguntar"
+CAMBIO_DESHACER = re.compile(r"^/api/cambios/(c_[0-9a-f]{8})/deshacer/?$")
+
+
+def es_gestion(ruta: str) -> bool:
+    """¿Es una ruta de gestión de la Bandeja, los Plazos, el silencio o los cambios?"""
+    ruta = ruta.rstrip("/")
+    return bool(ruta in (BANDEJA_FILTROS, PLAZOS, SILENCIO) or AVISO_ACCION.match(ruta)
+                or PLAZO_OCULTAR.match(ruta) or PLAZO_UNO.match(ruta) or CAMBIO_DESHACER.match(ruta))
+
+
+def gestion(metodo: str, ruta: str, datos, raiz: Path, en_fondo=None,
+            repartidor=None) -> tuple[int, dict]:
+    """La Bandeja y los Plazos gestionables desde la app (`lasecre.bandeja_avisos`,
+    `lasecre.plazos_app`), con las mismas reglas que las herramientas de la secre:
+
+    - `POST /api/avisos/<id>/accion` `{accion, uid?}`: `hecho`, `archivar` o `silenciar`,
+      solo si están en las `acciones` del aviso (409 si no). Lo quita de Bark y de la
+      app en segundo plano. `POST /api/avisos/<id>/deshacer` `{uid?}` lo vuelve a abrir
+      (y quita la regla si se silenció).
+    - `GET|PUT /api/bandeja/filtros`: `{orden, ocultos, personalizados, guardado}`.
+    - `POST /api/plazos` (crear), `PATCH|DELETE /api/plazos/<id>` (solo los manuales) y
+      `POST /api/plazos/<id>/ocultar|mostrar` (los de otras fuentes).
+    - `GET|PUT /api/silencio` `{hasta}` (contrato de la app §4, `lasecre.silencio`).
+    - `POST /api/cambios/<id>/deshacer` `{uid}` (contrato §3, `lasecre.cambios`): 409 si
+      ya caducó o ya se deshizo.
+
+    Cada cambio llega a la app por el evento `bandeja` del chat; los de la secre,
+    también por `cambio`."""
+    from lasecre import bandeja_avisos, cambios, plazos_app, silencio
+
+    ruta = ruta.rstrip("/")
+    crudo = datos
+    datos = datos if isinstance(datos, dict) else {}
+    try:
+        if ruta == SILENCIO:
+            if metodo == "GET":
+                return 200, silencio.como_api(raiz)
+            if metodo != "PUT":
+                return 405, {"ok": False, "error": "método no permitido"}
+            if not isinstance(crudo, dict) or "hasta" not in crudo:
+                raise Invalido("el silencio lleva «hasta» (una fecha ISO o null)")
+            try:
+                silencio.poner(raiz, silencio.interpretar(crudo["hasta"]))
+            except silencio.SilencioInvalido as error:
+                raise Invalido(str(error)) from None
+            return 200, silencio.como_api(raiz)
+        deshacer = CAMBIO_DESHACER.match(ruta)
+        if deshacer:
+            if metodo != "POST":
+                return 405, {"ok": False, "error": "método no permitido"}
+            uid = _texto(datos, "uid", 64) or None
+            try:
+                return 200, cambios.Cambios(raiz).deshacer(deshacer.group(1), uid=uid)
+            except cambios.NoSePuedeDeshacer as error:
+                return 409, {"ok": False, "error": str(error)}
+            except cambios.CambioInvalido as error:
+                raise Invalido(str(error)) from None
+        if ruta == BANDEJA_FILTROS:
+            if metodo == "GET":
+                return 200, {"ok": True, **bandeja_avisos.leer_filtros(raiz)}
+            if metodo == "PUT":
+                # la configuración entera: un cuerpo vacío o a medias pisaría la de la caja
+                if not isinstance(crudo, dict) or "orden" not in crudo or "ocultos" not in crudo:
+                    raise Invalido("los filtros llevan «orden» y «ocultos»")
+                return 200, {"ok": True, **bandeja_avisos.guardar_filtros(raiz, datos)}
+            return 405, {"ok": False, "error": "método no permitido"}
+        aviso = AVISO_ACCION.match(ruta)
+        if aviso:
+            if metodo != "POST":
+                return 405, {"ok": False, "error": "método no permitido"}
+            accion = "deshacer" if aviso.group(2) == "deshacer" else _texto(datos, "accion", 20, True)
+            uid = _texto(datos, "uid", 64) or None
+            if uid is not None and not re.fullmatch(r"[0-9A-Za-z-]{8,64}", uid):
+                raise Invalido("«uid» no válido")
+            respuesta, resuelta = bandeja_avisos.actuar(raiz, aviso.group(1), accion, origen="app",
+                                                        uid=uid)
+            if resuelta is not None:
+                (en_fondo or _en_fondo)(lambda: borrar_de_los_canales(resuelta, repartidor, raiz))
+            return 200, respuesta
+        oculta = PLAZO_OCULTAR.match(ruta)
+        if oculta:
+            if metodo != "POST":
+                return 405, {"ok": False, "error": "método no permitido"}
+            from urllib.parse import unquote
+
+            cambio = plazos_app.ocultar_plazo(raiz, unquote(oculta.group(1)),
+                                              oculta.group(2) == "ocultar")
+            return 200, {"ok": True, "cambiado": cambio}
+        if ruta == PLAZOS and metodo == "POST":
+            return 201, {"ok": True, "plazo": plazos_app.guardar_plazo(raiz, datos)}
+        uno = PLAZO_UNO.match(ruta)
+        if uno and metodo in ("PATCH", "DELETE"):
+            from urllib.parse import unquote
+
+            id_ = unquote(uno.group(1))
+            if metodo == "PATCH":
+                return 200, {"ok": True, "plazo": plazos_app.guardar_plazo(raiz, datos, id_)}
+            borrado = plazos_app.borrar_plazo(raiz, id_)
+            if borrado is None:
+                return 404, {"ok": False, "error": "ese plazo no existe"}
+            return 200, {"ok": True, "borrado": borrado}
+        return 405, {"ok": False, "error": "método no permitido"}
+    except KeyError:
+        return 404, {"ok": False, "error": "no existe"}
+    except bandeja_avisos.AccionNoPermitida as error:
+        return 409, {"ok": False, "error": str(error)}
+    except (Invalido, bandeja_avisos.FiltroInvalido, plazos_app.PlazoInvalido) as error:
+        return 400, {"ok": False, "error": str(error)}
+
+
+class Puente(BaseHTTPRequestHandler):
+    # `StreamRequestHandler` lo pone en el socket: sin él, un cuerpo que no
+    # llega deja el hilo esperando para siempre.
+    timeout = TIMEOUT_SOCKET
+
+    # La cajita segura (`/s/<token>`). Los tests ponen aquí su entorno y su acceso.
+    entorno_cajita = None
+    acceso_cajita: tuple | None = None
+
+    # El chat de la app: uno por proceso; los tests ponen los suyos.
+    broker = None
+    cola_deshacer = None
+    inicio_cola = threading.Lock()
+    aprobador = None
+    # Los fotogramas del navegador, en memoria (`tareas_navegador.Fotogramas`).
+    fotogramas = None
+    control_web = None
+    latido_s = LATIDO_S
+    sondeo_s = SONDEO_S
+    # El secreto con que firma el gateway (`chat-app`); None: el del perfil.
+    secreto_interno: bytes | None = None
+    # Los intentos fallidos de `POST /api/emparejar`: uno por proceso; los tests ponen el suyo.
+    limite_emparejar: Limite | None = None
+    # El modelo de `POST /api/bandeja/preguntar` (`lasecre.modelo_directo`); None:
+    # el del entorno y el `.env` del perfil. Los tests ponen uno falso.
+    modelo_preguntar = None
+    # `POST /api/reconectar`: None, los de verdad (`systemctl --user`, la sonda).
+    reiniciar_gateway = None
+    sondear_conexiones = None
+    espera_reconectar_s = ESPERA_GATEWAY_S
+
+    def do_POST(self) -> None:  # noqa: N802 (nombre de http.server)
+        if _es_cajita(self.path):
+            self._cajita("POST")
+            return
+        if self.path.split("?")[0].rstrip("/") == INTERNO_CHAT:
+            self._interno()
+            return
+        sin_consulta = self.path.split("?")[0].split("#")[0]
+        if sin_consulta.startswith(SETUP):
+            self._bienvenida("POST")
+            return
+        if sin_consulta.rstrip("/") == EMPAREJAR:
+            self._emparejar()
+            return
+        revocar = REVOCAR.match(sin_consulta)
+        if revocar is not None:
+            self._revocar(revocar.group(1))
+            return
+        if sin_consulta.rstrip("/") == BANDEJA_PREGUNTAR:
+            self._preguntar()
+            return
+        if sin_consulta.rstrip("/") == RECONECTAR:
+            self._reconectar()
+            return
+        if self._actualizacion() or self._onboarding() or self._issues() or self._ola1_post() or self._gestion():
+            return
+        from lasecre.rutas import Rutas
+
+        ruta = self.path.split("?")[0].rstrip("/")
+        respuesta = RESPUESTA.match(ruta)
+        if (ruta not in ("/api/dispositivo", "/api/ajustes", "/api/prueba", COMPARTIR, TRANSCRIBIR)
+                and respuesta is None):
+            self._json(404, {"ok": False, "error": "no existe"})
+            return
+        if not self._autorizado():
+            self._json(401, {"ok": False, "error": "sin autorizar"})
+            return
+        tipo = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        try:
+            largo = int(self.headers.get("Content-Length") or "-1")
+        except ValueError:
+            largo = -1
+        if ruta == TRANSCRIBIR:
+            self._transcribir(tipo, largo)
+            return
+        from lasecre import compartido
+        if largo > (compartido.TOPE_CUERPO if ruta == COMPARTIR else TOPE_CUERPO):
+            self._json(413, {"ok": False, "error": "cuerpo demasiado grande"})
+            return
+        if tipo != "application/json" or largo < 0:
+            self._json(400, {"ok": False, "error": "hace falta un cuerpo JSON"})
+            return
+        try:
+            crudo = self.rfile.read(largo)
+        except TimeoutError:
+            self.close_connection = True
+            return
+        try:
+            datos = json.loads(crudo.decode("utf-8"))
+            raiz = Rutas().raiz_estado
+            if respuesta is not None:
+                if (self._dispositivo() is not None and isinstance(datos, dict)
+                        and datos.get("accion") == "responder"):
+                    # La respuesta pertenece al chat. El texto privado no se duplica en el libro.
+                    from lasecre import eventos
+                    ident = respuesta.group(1)
+                    if eventos.Libro(raiz).buscar(ident) is None:
+                        self._json(404, {"ok": False, "error": "el aviso no existe"})
+                        return
+                    texto = _texto(datos, "texto", eventos.MAX_RESPUESTA, True)
+                    self._json(*chat_mensaje({"uid": _uid_chat(datos),
+                                              "texto": f"Sobre el aviso {ident}: {texto}"},
+                                             raiz, self._broker()))
+                else:
+                    self._json(*responder(respuesta.group(1), datos, raiz))
+            elif ruta == "/api/ajustes":
+                self._json(200, guardar_ajustes(datos, raiz))
+            elif ruta == "/api/prueba":
+                self._json(*probar(datos, raiz, dispositivo=self._dispositivo()))
+            elif ruta == COMPARTIR:
+                if self._dispositivo() is not None:
+                    self._json(*compartir_naru(datos, raiz, self._broker()))
+                else:
+                    self._json(*compartir(datos, raiz))
+            else:
+                self._json(200, registrar_dispositivo(datos, raiz, self._dispositivo()))
+        except (Invalido, ValueError, UnicodeDecodeError) as error:
+            motivo = str(error) if isinstance(error, Invalido) else "el cuerpo no es JSON válido"
+            self._json(400, {"ok": False, "error": motivo})
+        except Exception as fallo:  # noqa: BLE001 — la app reintenta con un 5xx
+            print(f"api: la respuesta falló: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido apuntarlo"})
+
+    # --- lo que empuja el gateway al chat de la app ------------------------------------
+
+    def _es_local(self) -> bool:
+        """Una petición local directa: loopback y sin cabeceras de proxy
+        (`tailscale serve` también llega desde 127.0.0.1)."""
+        cabeceras = {k.lower() for k in self.headers.keys()}
+        return self.client_address[0] in ("127.0.0.1", "::1") \
+            and not cabeceras.intersection(CABECERAS_PROXY)
+
+    def _interno(self) -> None:
+        """`POST /interno/chat/evento`: local, firmado y al bus. Nada al log."""
+        if not self._es_local():
+            self._json(403, {"ok": False, "error": "no permitido"})
+            return
+        try:
+            largo = int(self.headers.get("Content-Length") or "-1")
+        except ValueError:
+            largo = -1
+        if largo < 0 or largo > TOPE_INTERNO:
+            self._json(413 if largo > TOPE_INTERNO else 400,
+                       {"ok": False, "error": "cuerpo no válido"})
+            return
+        try:
+            crudo = self.rfile.read(largo)
+        except TimeoutError:
+            self.close_connection = True
+            return
+        secreto = self.secreto_interno if self.secreto_interno is not None else secreto_interno()
+        if not firma_valida(secreto, self.headers.get("X-Secre-Marca"),
+                            self.headers.get("X-Secre-Firma"), crudo):
+            self._json(403, {"ok": False, "error": "no permitido"})
+            return
+        try:
+            evento = json.loads(crudo.decode("utf-8"))
+            if isinstance(evento, dict) and evento.get("tipo") in ("tarea", "fotograma"):
+                control = self._control_web()
+                with control.cambios:
+                    if evento["tipo"] == "tarea":
+                        control.evento(evento.get("datos"))
+                    respuesta = evento_interno(evento, self._broker(), self._fotogramas())
+            else:
+                respuesta = evento_interno(evento, self._broker(), self._fotogramas())
+            self._json(*respuesta)
+        except Invalido as error:
+            self._json(400, {"ok": False, "error": str(error)})
+        except (ValueError, UnicodeDecodeError):
+            self._json(400, {"ok": False, "error": "el cuerpo no es JSON válido"})
+        except Exception as fallo:  # noqa: BLE001 — ni cuerpos ni tokens al log
+            print(f"interno: el evento falló: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido repartirlo"})
+
+    # --- quién llama: el token de siempre o el de un dispositivo -----------------------
+
+    def _raiz(self) -> Path:
+        from lasecre.rutas import Rutas
+
+        return Rutas().raiz_estado
+
+    def _de_siempre(self) -> bool:
+        """¿Trae el Bearer de `apns.leer_emparejamiento()` (la app Avisos de la persona)?"""
+        from lasecre import apns
+
+        return _es_el_de_siempre(_bearer(self.headers.get("Authorization")),
+                                 apns.leer_emparejamiento())
+
+    def _dispositivo(self):
+        """El dispositivo emparejado del Bearer, o None. Por `tailscale serve` con
+        un login que no es el del dueño de la instancia, None."""
+        from lasecre import instancia
+        from lasecre.dispositivos import Dispositivos
+
+        token = _bearer(self.headers.get("Authorization"))
+        if not token:
+            return None
+        cache = getattr(self, "_cache_dispositivo", None)
+        if cache is not None and hmac.compare_digest(cache[0].encode(), token.encode()):
+            return cache[1]
+        try:
+            raiz = self._raiz()
+            ajeno = login_ajeno(self.headers.get("Tailscale-User-Login"), instancia.leer(raiz))
+            dispositivo = None if ajeno else Dispositivos(raiz).validar(token)
+        except Exception as fallo:  # noqa: BLE001 — sin poder mirarlo, no vale
+            print(f"api: no pude validar el dispositivo: {type(fallo).__name__}", file=sys.stderr)
+            dispositivo = None
+        self._cache_dispositivo = (token, dispositivo)
+        return dispositivo
+
+    def _autorizado(self) -> bool:
+        """El Bearer de siempre o el de un dispositivo emparejado."""
+        return self._de_siempre() or self._dispositivo() is not None
+
+    # --- Ola 1: chat, secretos inline, aprobaciones, plazos, conexiones ----------------
+
+    def _dos_llaves(self) -> bool:
+        """La red (`cajita.permitido`) y el Bearer del emparejamiento, o el token
+        de un dispositivo emparejado (que ya es su propia llave y es revocable).
+        Si no, 403."""
+        return (self._del_dueno() and self._de_siempre()) or self._dispositivo() is not None
+
+    @classmethod
+    def _broker(cls):
+        if cls.broker is None:
+            from lasecre import chat_app
+
+            cls.broker = chat_app.BrokerSSE()
+        return cls.broker
+
+    @classmethod
+    def _fotogramas(cls):
+        if cls.fotogramas is None:
+            from lasecre.tareas_navegador import Fotogramas
+
+            cls.fotogramas = Fotogramas()
+        return cls.fotogramas
+
+    @classmethod
+    def _control_web(cls):
+        from lasecre.control_web import ControlWeb
+        from lasecre.rutas import Rutas
+        with cls.inicio_cola:
+            if cls.control_web is None:
+                cls.control_web = ControlWeb(Rutas().raiz_estado, cls._broker(), cls._fotogramas(),
+                                                    parar=despertar_parada)
+            return cls.control_web
+
+    def _cola(self):
+        with self.inicio_cola:
+            if type(self).cola_deshacer is None:
+                from lasecre import chat_app
+
+                cola = chat_app.ColaDeshacer()
+                cola.iniciar_temporizador()
+                type(self).cola_deshacer = cola
+            return type(self).cola_deshacer
+
+    def _aprobador(self):
+        if self.aprobador is None:
+            from lasecre.rutas import Rutas
+
+            rutas = Rutas()
+            return AprobadorAlmacen(rutas.db_estado, raiz=rutas.raiz_estado)
+        return self.aprobador
+
+    def _archivo_web(self):
+        # Una línea de metadatos seguida de bytes. No hay rutas del servidor,
+        # adjuntos persistentes, parámetros en la URL ni escritura en el diario.
+        from lasecre.chat_adjuntos import TOPE_BYTES
+        try:
+            largo = int(self.headers.get("Content-Length", ""))
+            if not 0 < largo <= TOPE_BYTES + 4096:
+                raise ValueError
+            meta = self.rfile.readline(min(largo, 4096))
+            if not meta.endswith(b"\n") or not 0 < largo - len(meta) <= TOPE_BYTES:
+                raise ValueError
+            datos = json.loads(meta)
+            if not isinstance(datos, dict) or datos.get("tipo") != "archivo":
+                raise ValueError
+            datos["contenido"] = self.rfile.read(largo - len(meta))
+            if len(datos["contenido"]) != largo - len(meta):
+                raise ValueError
+            return datos
+        except (ValueError, TimeoutError):
+            self.close_connection = True
+            self._json(400, {"ok": False, "error": "Archivo incompleto o mayor de 25 MB."})
+            return _SIN_CUERPO
+
+    def _reconectar(self) -> None:
+        from lasecre.rutas import Rutas
+
+        if not self._dos_llaves():
+            self._json(403, {"ok": False, "error": "no permitido"})
+            return
+        datos = self._cuerpo_json(TOPE_CUERPO)
+        if datos is _SIN_CUERPO:
+            return
+        try:
+            clase = type(self)   # funciones sueltas, no métodos: se leen de la clase
+            self._json(*reconectar(datos, Rutas().raiz_estado, reiniciar=clase.reiniciar_gateway,
+                                   sondear=clase.sondear_conexiones,
+                                   espera_s=clase.espera_reconectar_s))
+        except Invalido as error:
+            self._json(400, {"ok": False, "error": str(error)})
+        except Exception as fallo:  # noqa: BLE001
+            print(f"api: reconectar falló: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido reconectar"})
+
+    def _preguntar(self) -> None:
+        """`POST /api/bandeja/preguntar` `{pregunta, uid}` (contrato de la app §1.3):
+        SSE con `delta`, `fuentes`, `fin` o `error`. Solo lectura. Si la app
+        corta, se deja de escribir y se cierra la llamada al modelo."""
+        from lasecre import bandeja_preguntar, modelo_directo
+        from lasecre.rutas import Rutas
+
+        if not self._dos_llaves():
+            self._json(403, {"ok": False, "error": "no permitido"})
+            return
+        datos = self._cuerpo_json(TOPE_CUERPO)
+        if datos is _SIN_CUERPO:
+            return
+        datos = datos if isinstance(datos, dict) else {}
+        try:
+            pregunta = bandeja_preguntar.validar(datos.get("pregunta"))
+            uid = _texto(datos, "uid", 64)
+            if uid and not re.fullmatch(r"[0-9A-Za-z-]{8,64}", uid):
+                raise Invalido("«uid» no válido")
+        except (bandeja_preguntar.PreguntaInvalida, Invalido) as error:
+            self._json(400, {"ok": False, "error": str(error)})
+            return
+        modelo = self.modelo_preguntar
+        if modelo is None:
+            try:
+                modelo = modelo_directo.desde_entorno()
+            except Exception:  # noqa: BLE001 — sin modelo, el evento `error` lo dice
+                modelo = None
+        raiz = Rutas().raiz_estado
+        if isinstance(modelo, modelo_directo.Modelo):
+            from lasecre import caidas
+
+            modelo.anotar = lambda estado: caidas.anotar_modelo(raiz, estado)
+        eventos_sse = bandeja_preguntar.responder(modelo, pregunta, raiz)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        self.close_connection = True
+        try:
+            for tipo, carga in eventos_sse:
+                self._escribir(sse(tipo, carga))
+        except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
+            pass  # la app tocó «Parar»: `close` corta el modelo
+        except Exception as fallo:  # noqa: BLE001 — ni la pregunta ni la respuesta al log
+            print(f"api: preguntar falló: {type(fallo).__name__}", file=sys.stderr)
+            try:
+                self._escribir(sse("error", {"mensaje": "Algo ha fallado al responder."}))
+            except OSError:
+                pass
+        finally:
+            eventos_sse.close()
+
+    def _cuerpo_json(self, tope: int, vacio_vale: bool = False):
+        """El cuerpo JSON, o `_SIN_CUERPO` si ya se contestó (400/413)."""
+        tipo = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        try:
+            largo = int(self.headers.get("Content-Length") or "-1")
+        except ValueError:
+            largo = -1
+        if vacio_vale and largo <= 0:
+            return {}
+        if largo > tope:
+            self._json(413, {"ok": False, "error": "cuerpo demasiado grande"})
+            return _SIN_CUERPO
+        if tipo != "application/json" or largo < 0:
+            self._json(400, {"ok": False, "error": "hace falta un cuerpo JSON"})
+            return _SIN_CUERPO
+        try:
+            return json.loads(self.rfile.read(largo).decode("utf-8"))
+        except TimeoutError:
+            self.close_connection = True
+            return _SIN_CUERPO
+        except (ValueError, UnicodeDecodeError):
+            self._json(400, {"ok": False, "error": "el cuerpo no es JSON válido"})
+            return _SIN_CUERPO
+
+    def _ola1_post(self) -> bool:
+        """Las rutas POST nuevas. True si era una de ellas (ya contestada)."""
+        from lasecre import cajita
+        from lasecre.rutas import Rutas
+
+        ruta = self.path.split("?")[0].split("#")[0]
+        secreto = SECRETO_INLINE.match(ruta)
+        aprob = APROBACION.match(ruta)
+        accion_cx = CONEXION_ACCION.match(ruta)
+        control = CONTROL_WEB.match(ruta)
+        parar = PARAR.match(ruta)
+        fallo_deshacer = FALLO_DESHACER.match(ruta)
+        if ruta.rstrip("/") not in (CHAT_MENSAJES, CHAT_ADJUNTOS, CHAT_FALLOS, "/api/actividad/responder") and secreto is None \
+                and aprob is None and accion_cx is None and parar is None and control is None \
+                and fallo_deshacer is None:
+            return False
+        if not self._dos_llaves():
+            self._json(403, {"ok": False, "error": "no permitido"})
+            return True
+        if ruta.rstrip("/") == CHAT_FALLOS or fallo_deshacer is not None:
+            # Solo Naru: un dispositivo emparejado, no el Bearer de Avisos.
+            if self._dispositivo() is None:
+                self._json(403, {"ok": False, "error": "Se necesita un dispositivo emparejado"})
+            else:
+                self._fallo(fallo_deshacer.group(1) if fallo_deshacer else None)
+            return True
+        if parar is not None:
+            try:
+                codigo, respuesta = parar_tarea(parar.group(1), self._broker(), self._cola())
+                if codigo == 202 and self.control_web:
+                    self.control_web.cancelar(parar.group(1))
+                self._json(codigo, respuesta)
+            except Exception as fallo:  # noqa: BLE001
+                print(f"api: parar falló: {type(fallo).__name__}", file=sys.stderr)
+                self._json(500, {"ok": False, "error": "No he podido parar la tarea"})
+            return True
+        if accion_cx is not None:
+            self._accion_conexion(*accion_cx.groups())
+            return True
+        if ruta.rstrip("/") == CHAT_ADJUNTOS:
+            self._adjunto()
+            return True
+        if secreto is not None:
+            tope, vacio = cajita.TOPE_CUERPO, False
+        elif aprob is not None:
+            tope, vacio = TOPE_CUERPO, bool(aprob.group(2))
+        else:
+            tope, vacio = TOPE_CHAT, False
+        if control and control.group(2) == "entrada" and self.headers.get("Content-Type") == "application/vnd.naru.archivo":
+            datos = self._archivo_web()
+        else:
+            datos = self._cuerpo_json(tope, vacio)
+        if datos is _SIN_CUERPO:
+            return True
+        try:
+            raiz = Rutas().raiz_estado
+            if control:
+                self._json(*self._control_web().procesar(*control.groups(), datos, self._dispositivo()))
+            elif ruta.rstrip("/") == "/api/actividad/responder":
+                from lasecre import actividad_naru
+                self._json(*actividad_naru.responder(raiz, datos))
+            elif secreto is not None:
+                self._json(*secreto_inline(datos, secreto.group(1), self._entorno_cajita(), raiz,
+                                           self._broker()))
+            elif aprob is not None:
+                codigo, respuesta = aprobacion(aprob.group(1), bool(aprob.group(2)), datos,
+                                               self._aprobador(), self._cola(), self._dispositivo())
+                if codigo < 300:
+                    self._broker().publicar("estado", {"aprobacion": respuesta})
+                self._json(codigo, respuesta)
+            else:
+                self._json(*chat_mensaje(datos, raiz, self._broker()))
+        except Invalido as error:
+            self._json(400, {"ok": False, "error": str(error)})
+        except Exception as fallo:  # noqa: BLE001 — ni cuerpos ni valores al log
+            print(f"api: {ruta.split('/')[2]} falló: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido hacerlo"})
+        return True
+
+    def _id_dispositivo(self) -> str | None:
+        dispositivo = self._dispositivo()
+        ident = dispositivo.get("id") if isinstance(dispositivo, dict) else getattr(dispositivo, "id", None)
+        return ident if isinstance(ident, str) else None
+
+    def _fallo(self, id_: str | None) -> None:
+        """«Esto falló» y su «Deshacer». Ni el motivo ni el cuerpo al log."""
+        from lasecre import fallos_naru
+
+        datos = self._cuerpo_json(TOPE_CUERPO, id_ is not None)
+        if datos is _SIN_CUERPO:
+            return
+        try:
+            if id_ is None:
+                codigo, respuesta = fallos_naru.apuntar(self._raiz(), datos, state_db=PERFIL / "state.db",
+                                                        dispositivo=self._id_dispositivo())
+                if codigo == 201:
+                    self._borrador_de_fallo(datos)
+                self._json(codigo, respuesta)
+            else:
+                self._json(*fallos_naru.deshacer(self._raiz(), id_, datos,
+                                                 dispositivo=self._id_dispositivo()))
+        except fallos_naru.FalloInvalido as error:
+            self._json(400, {"ok": False, "error": str(error)})
+        except fallos_naru.SinTurno as error:
+            self._json(404, {"ok": False, "error": str(error)})
+        except Exception as fallo:  # noqa: BLE001
+            print(f"api: fallos falló: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "No he podido apuntarlo"})
+
+    def _borrador_de_fallo(self, datos: dict) -> None:
+        """El borrador de issue de un «Esto falló» nuevo (contratos-app §7). Si no sale, el fallo
+        sigue apuntado igual."""
+        try:
+            from lasecre import issues_cli
+
+            motivo = datos.get("motivo") if isinstance(datos.get("motivo"), str) else None
+            issues_cli.redactar_de_fallo(self._raiz(), motivo, version())
+        except Exception as fallo:  # noqa: BLE001
+            print(f"api: borrador de issue falló: {type(fallo).__name__}", file=sys.stderr)
+
+    def _accion_conexion(self, nombre: str, que: str) -> None:
+        """Probar una conexión o pedir su enlace de Composio. Ni URL ni cuerpo al log."""
+        from lasecre.rutas import Rutas
+
+        datos = self._cuerpo_json(TOPE_CUERPO, True)
+        if datos is _SIN_CUERPO:
+            return
+        try:
+            if que == "probar":
+                self._json(*probar_conexion(nombre))
+            else:
+                self._json(*conectar_app(nombre, datos, Rutas().raiz_estado))
+        except Invalido as error:
+            self._json(400, {"ok": False, "error": str(error)})
+        except Exception as fallo:  # noqa: BLE001
+            print(f"api: conexiones/{que} falló: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido hacerlo"})
+
+    def _ola1_get(self, ruta: str) -> bool:
+        """Las rutas GET nuevas. True si era una de ellas (ya contestada)."""
+        from urllib.parse import parse_qs, urlsplit
+
+        from lasecre.rutas import Rutas
+
+        tarea, foto = TAREA.match(ruta), FOTOGRAMA.match(ruta)
+        aprob = APROBACION.match(ruta)
+        if aprob is None and ruta not in ("/api/actividad", CHAT_FALLOS, CHAT_HISTORIAL, CHAT_EVENTOS, PLAZOS, CONEXIONES, CONEXIONES_DISPONIBLES,
+                        TAREAS) and tarea is None and foto is None \
+                and not CONEXION_ESTADO.match(ruta):
+            return False
+        if not self._dos_llaves():
+            self._json(403, {"ok": False, "error": "no permitido"})
+            return True
+        consulta = parse_qs(urlsplit(self.path).query)
+        if aprob is not None:
+            if aprob.group(2) or self._dispositivo() is None:
+                self._json(403, {"ok": False, "error": "Se necesita un dispositivo emparejado"})
+            else:
+                self._json(200, estado_aprobacion(aprob.group(1), self._aprobador(), self._cola()))
+            return True
+        if ruta == CHAT_FALLOS:
+            from lasecre import fallos_naru
+            if self._dispositivo() is None:
+                self._json(403, {"ok": False, "error": "Se necesita un dispositivo emparejado"})
+                return True
+            try:
+                activos = fallos_naru.activos(fallos_naru.ruta_cola(self._raiz()))
+            except Exception as fallo:  # noqa: BLE001
+                print(f"api: fallos falló: {type(fallo).__name__}", file=sys.stderr)
+                self._json(500, {"ok": False, "error": "No he podido leerlo"})
+                return True
+            self._json(200, {"ok": True, "fallos": activos})
+            return True
+        if ruta == "/api/actividad":
+            from lasecre import actividad_naru
+            self._json(200, actividad_naru.pendientes(self._raiz()))
+            return True
+        if foto is not None:
+            self._fotograma(foto.group(1), consulta.get("f", [""])[0])
+            return True
+        if tarea is not None:
+            encontrada = next((t for t in self._broker().tareas()
+                               if t.get("id") == tarea.group(1)), None)
+            if encontrada is None:
+                self._json(404, {"ok": False, "error": "No encuentro esa tarea"})
+            else:
+                self._json(200, {"ok": True, "tarea": encontrada,
+                                 "pasos": self._broker().pasos(tarea.group(1))})
+            return True
+        if ruta == TAREAS:
+            self._json(200, tareas_navegador(consulta, self._broker()))
+            return True
+        try:
+            raiz = Rutas().raiz_estado
+            if ruta == CHAT_EVENTOS:
+                self._eventos(consulta, raiz)
+            elif ruta == CHAT_HISTORIAL:
+                self._json(200, chat_historial(consulta, raiz))
+            elif ruta == PLAZOS:
+                self._json(200, plazos(raiz, consulta=consulta))
+            elif ruta == CONEXIONES_DISPONIBLES:
+                self._json(200, conexiones_disponibles(raiz, consulta))
+            elif CONEXION_ESTADO.match(ruta):
+                self._json(*estado_conexion(CONEXION_ESTADO.match(ruta).group(1), consulta, raiz))
+            else:
+                self._json(200, estado_conexiones(raiz))
+        except Invalido as error:
+            self._json(400, {"ok": False, "error": str(error)})
+        except Exception as fallo:  # noqa: BLE001
+            print(f"api: {ruta} falló: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido leerlo"})
+        return True
+
+    def _fotograma(self, tarea_id: str, ident: str) -> None:
+        """El JPEG del último fotograma, desde memoria. Ni la app lo guarda (`no-store`)."""
+        try:
+            jpeg = self._fotogramas().leer(tarea_id, ident)
+        except Exception as fallo:  # noqa: BLE001 — un fallo aquí no corta la conexión
+            print(f"api: el fotograma falló: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido leer la imagen"})
+            return
+        if jpeg is None:
+            self._json(404, {"ok": False, "error": "Esa imagen ya no está"})
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(jpeg)))
+        self.send_header("Cache-Control", "no-store, private, max-age=0")
+        self.end_headers()
+        self.wfile.write(jpeg)
+
+    def _eventos(self, consulta: dict, raiz: Path) -> None:
+        """`GET /api/chat/eventos?desde=<seq>`: lo del diario desde el cursor,
+        el `snapshot` del turno en curso y luego en vivo con `: ping`. Con
+        `once=1`, se cierra tras volcar lo pendiente (tests)."""
+        from lasecre import chat_app
+
+        desde = _entero(consulta, "desde", None)
+        if desde is None:
+            ultimo = (self.headers.get("Last-Event-ID") or "").strip()
+            desde = int(ultimo) if ultimo.isdigit() else 0
+        once = consulta.get("once", [""])[0] == "1"
+        from lasecre import bandeja_avisos
+
+        from lasecre import cambios as cambios_secre
+
+        diario, broker = chat_app.DiarioChat(raiz), self._broker()
+        self._control_web()  # recupera una pausa tras reiniciar el enlace
+        cambios = bandeja_avisos.leer_cambio(raiz)["version"]
+        from lasecre import actualizar_api
+
+        fase_vista, _ = actualizar_api.evento(raiz, None)
+        from lasecre import onboarding
+
+        vigilante = onboarding.Vigilante(raiz, self._sondas_onboarding, cada_s=self.cada_onboarding_s)
+        # Los `cambio` de la secre (contrato §3): solo los de después de conectar;
+        # uno que la app no llegó a ver no se repite al volver.
+        registro = cambios_secre.Cambios(raiz)
+        visto_cambio = registro.ultimo_n()
+        # Antes de volcar (lo que llegue entretanto no se pierde) y con el
+        # snapshot en el mismo cerrojo (lo que va en él no se repite en la cola).
+        sub, snapshot = broker.suscribir_con_snapshot()
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            self.close_connection = True
+            self._escribir(b": ping\n\n")
+            cerrados: set[tuple[str, int]] = set()
+            cursor = self._volcar(diario, desde, cerrados)
+            if snapshot and not _segmento_cerrado(snapshot, cerrados, diario):
+                self._escribir(sse("snapshot", snapshot))
+            dispositivo = self._dispositivo()
+            if dispositivo is not None and dispositivo.plataforma == "ios":
+                clave = self.secreto_interno if self.secreto_interno is not None else secreto_interno()
+                for ficha in recuperar_cajitas(diario, self._entorno_cajita(), clave):
+                    self._escribir(sse("secreto", ficha))
+            # El navegador: la última versión de cada tarea y su fotograma vigente.
+            for tipo, datos in broker.estados():
+                self._escribir(sse(tipo, datos))
+                if tipo == "tarea":
+                    for paso in broker.pasos(datos["id"]):
+                        self._escribir(sse("paso", paso))
+            if once:
+                return
+            latido = sondeo = time.monotonic()
+            while not sub.cerrada:
+                item = sub.siguiente(timeout=min(self.latido_s, self.sondeo_s))
+                ahora = time.monotonic()
+                if item is not None and "seq" not in item[1]:
+                    if item[0] == "secreto":
+                        # El emparejamiento puede revocarse con el SSE abierto.
+                        self._cache_dispositivo = None
+                        dispositivo = self._dispositivo()
+                        if dispositivo is None or dispositivo.plataforma != "ios":
+                            continue
+                    self._escribir(sse(*item))
+                if item is not None or ahora - sondeo >= self.sondeo_s:
+                    cursor, sondeo = self._volcar(diario, cursor), ahora
+                    for nuevo in registro.desde(visto_cambio):
+                        visto_cambio = nuevo.n
+                        self._escribir(sse("cambio", nuevo.como_sse()))
+                    cambio = bandeja_avisos.leer_cambio(raiz)
+                    if cambio["version"] != cambios:
+                        cambios = cambio["version"]
+                        self._escribir(sse("bandeja", cambio))
+                    fase_vista, fase = actualizar_api.evento(raiz, fase_vista)
+                    if fase is not None:
+                        self._escribir(sse("actualizacion", fase))
+                    try:
+                        for nodo in vigilante.mirar():
+                            self._escribir(sse("conexion", {"nodo": nodo}))
+                    except (OSError, ValueError, RuntimeError) as fallo:
+                        print(f"sse: el vigilante del onboarding falló: {type(fallo).__name__}", file=sys.stderr)
+                if ahora - latido >= self.latido_s:
+                    self._escribir(b": ping\n\n")
+                    latido = ahora
+        except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
+            pass  # el iPhone colgó: reconecta con `desde=<último id>`
+        finally:
+            broker.cancelar(sub)
+
+    def _volcar(self, diario, cursor: int, cerrados: set | None = None) -> int:
+        """Escribe lo del diario posterior a `cursor` y devuelve el nuevo cursor.
+        En `cerrados`, el `(turno, n)` de cada `final` escrito."""
+        while True:
+            eventos = diario.desde(cursor, limite=200)
+            for evento in eventos:
+                self._escribir(sse(evento["tipo"], evento, evento["seq"]))
+                cursor = evento["seq"]
+                if cerrados is not None and evento["tipo"] == "final":
+                    cerrados.add(_segmento_de(evento.get("payload") or {}))
+            if len(eventos) < 200:
+                return cursor
+
+    def _escribir(self, datos: bytes) -> None:
+        self.wfile.write(datos)
+        self.wfile.flush()
+
+    def _adjunto(self) -> None:
+        """`POST /api/chat/adjuntos?nombre=`: el cuerpo es el fichero. Nada de él al log."""
+        from urllib.parse import parse_qs, urlsplit
+
+        from lasecre import chat_adjuntos
+        from lasecre.rutas import Rutas
+
+        try:
+            largo = int(self.headers.get("Content-Length") or "-1")
+        except ValueError:
+            largo = -1
+        if largo > chat_adjuntos.TOPE_BYTES:
+            self._json(413, {"ok": False, "error": "El adjunto pasa de 25 MB"})
+            return
+        if largo <= 0:
+            self._json(400, {"ok": False, "error": "el adjunto está vacío"})
+            return
+        try:
+            datos = self.rfile.read(largo)
+        except TimeoutError:
+            self.close_connection = True
+            return
+        nombre = parse_qs(urlsplit(self.path).query).get("nombre", [""])[0]
+        try:
+            ficha = chat_adjuntos.Adjuntos(Rutas().raiz_estado).guardar(
+                nombre, self.headers.get("Content-Type"), datos)
+        except chat_adjuntos.Invalido as error:
+            self._json(400, {"ok": False, "error": str(error)})
+            return
+        except OSError as fallo:
+            print(f"adjunto: no se pudo guardar: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido guardarlo"})
+            return
+        self._json(201, {"ok": True, **ficha})
+
+    def _transcribir(self, tipo: str, largo: int) -> None:
+        if largo > TOPE_AUDIO:
+            self._json(413, {"ok": False, "error": "El audio pasa de 10 MB"})
+            return
+        if tipo not in TIPOS_AUDIO:
+            self._json(415, {"ok": False, "error": "manda el audio como audio/wav o audio/m4a"})
+            return
+        if largo <= 0:
+            self._json(400, {"ok": False, "error": "el audio está vacío"})
+            return
+        try:
+            audio = self.rfile.read(largo)
+        except TimeoutError:
+            self.close_connection = True
+            return
+        self._json(*transcribir(audio, tipo))
+
+    def _json(self, codigo: int, datos: dict) -> None:
+        self._responder(codigo, json.dumps(datos, ensure_ascii=False), "application/json")
+
+    def _metodo_no_permitido(self) -> None:
+        if _es_cajita(self.path):
+            self._cajita(self.command)
+            return
+        self.send_error(501)
+
+    def _gestion(self) -> bool:
+        """Las rutas de gestión de la Bandeja y los Plazos. True si era una de ellas."""
+        from lasecre.rutas import Rutas
+
+        ruta = self.path.split("?")[0].split("#")[0]
+        if not es_gestion(ruta):
+            return False
+        if not self._dos_llaves():
+            self._json(403, {"ok": False, "error": "no permitido"})
+            return True
+        datos = {}
+        if self.command in ("POST", "PUT", "PATCH"):
+            datos = self._cuerpo_json(TOPE_CUERPO, True)
+            if datos is _SIN_CUERPO:
+                return True
+        try:
+            self._json(*gestion(self.command, ruta, datos, Rutas().raiz_estado))
+        except Exception as fallo:  # noqa: BLE001 — ni cuerpos ni valores al log
+            print(f"api: gestión falló: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido hacerlo"})
+        return True
+
+    def _put_patch_delete(self) -> None:
+        if not (self._actualizacion() or self._onboarding() or self._gestion()):
+            self._metodo_no_permitido()
+
+    # Las sondas del onboarding (`lasecre.onboarding.Sondas`) y cada cuánto se miran con un nodo
+    # en «conectando»; los tests ponen las suyas.
+    sondas_onboarding = None
+    cada_onboarding_s = 3.0
+
+    def _sondas_onboarding(self):
+        from lasecre import onboarding
+
+        return self.sondas_onboarding() if self.sondas_onboarding else onboarding.de_verdad(self._raiz())
+
+    def _onboarding(self) -> bool:
+        """`/api/onboarding…` (contratos-app §2, `lasecre.onboarding_api`). True si era una de esas rutas."""
+        from lasecre import onboarding_api
+
+        ruta = self.path.split("?")[0].split("#")[0]
+        if not onboarding_api.es_suya(ruta):
+            return False
+        if not self._dos_llaves():
+            self._json(403, {"ok": False, "error": "no permitido"})
+            return True
+        datos = {}
+        if self.command in ("POST", "PUT"):
+            datos = self._cuerpo_json(TOPE_CUERPO, True)
+            if datos is _SIN_CUERPO:
+                return True
+        try:
+            self._json(*onboarding_api.manejar(self.command, ruta, datos, self._raiz(), self._sondas_onboarding))
+        except Exception as fallo:  # noqa: BLE001 — ni cuerpos ni valores al log
+            print(f"api: onboarding falló: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido hacerlo"})
+        return True
+
+    def _issues(self) -> bool:
+        """`/api/issues…` (contratos-app §7, `lasecre.issues_cli`). True si era una de esas rutas."""
+        from lasecre import issues_cli
+
+        ruta = self.path.split("?")[0].split("#")[0].rstrip("/")
+        if not (ruta == issues_cli.RUTA or ruta.startswith(issues_cli.RUTA + "/")):
+            return False
+        if not self._dos_llaves():
+            self._json(403, {"ok": False, "error": "no permitido"})
+            return True
+        if self.command == "POST" and self._cuerpo_json(TOPE_CUERPO, True) is _SIN_CUERPO:
+            return True
+        try:
+            self._json(*issues_cli.manejar(self.command, ruta, self._raiz(), **self.lanzar_issue))
+        except Exception as fallo:  # noqa: BLE001
+            print(f"api: issues falló: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido hacerlo"})
+        return True
+
+    # Cómo se lanza `secre issues publicar` (los tests ponen el suyo): {"lanzar": f} o {}.
+    lanzar_issue: dict = {}
+
+    def _actualizacion(self) -> bool:
+        """`/api/actualizacion` (`lasecre.actualizar_api`). True si era esa ruta."""
+        from lasecre import actualizar_api, actualizar_cli
+
+        if self.path.split("?")[0].split("#")[0].rstrip("/") != actualizar_api.RUTA:
+            return False
+        if not self._dos_llaves():
+            self._json(403, {"ok": False, "error": "no permitido"})
+            return True
+        datos = {}
+        if self.command in ("POST", "PUT"):
+            datos = self._cuerpo_json(TOPE_CUERPO, True)
+            if datos is _SIN_CUERPO:
+                return True
+        try:
+            self._json(*actualizar_api.manejar(self.command, datos, actualizar_cli.actualizador(),
+                                               api_app=self.headers.get("X-Lasecre-Api")))
+        except Exception as fallo:  # noqa: BLE001 — ni cuerpos ni valores al log
+            print(f"api: actualización falló: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido hacerlo"})
+        return True
+
+    do_PUT = do_DELETE = do_PATCH = _put_patch_delete  # noqa: N815
+
+    def _cajita(self, metodo: str) -> None:
+        """`/s/<token>`. Nada de aquí escribe un valor, un cuerpo ni el token."""
+        from lasecre import cajita
+
+        cabeceras = {k.lower(): v for k, v in self.headers.items()}
+        dueno, ips = self._acceso_cajita()
+        if not cajita.permitido(cabeceras, self.client_address[0], dueno, ips):
+            self._cajita_estado(403, "No permitido", "Solo el dueño del tailnet, desde su Mac o su iPhone.")
+            return
+        coincide = cajita.RUTA.match(self.path.split("?")[0].split("#")[0])
+        if coincide is None or not cajita.token_valido(coincide.group(1)):
+            self._cajita_estado(404, "Enlace no válido", "Esta cajita no existe.")
+            return
+        if metodo not in ("GET", "POST"):
+            self._cajita_estado(405, "Método no permitido", "Abre la cajita desde el enlace.",
+                                {"Allow": "GET, POST"})
+            return
+        try:
+            entorno = self._entorno_cajita()
+            if metodo == "GET":
+                respuesta = cajita.atender_get(entorno, coincide.group(1))
+            else:
+                formulario = self._formulario_cajita()
+                if formulario is None:
+                    return
+                respuesta = cajita.atender_post(entorno, coincide.group(1), formulario, cabeceras)
+        except Exception as fallo:  # noqa: BLE001 — ni el cuerpo ni el valor van al log
+            print(f"cajita: fallo {type(fallo).__name__}", file=sys.stderr)
+            self._cajita_estado(500, "No ha podido ser", "Algo falló en la caja; prueba otra vez.")
+            return
+        self._cajita_responder(respuesta)
+
+    def _formulario_cajita(self) -> dict | None:
+        from urllib.parse import parse_qs
+
+        from lasecre import cajita
+
+        tipo = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        try:
+            largo = int(self.headers.get("Content-Length") or "-1")
+        except ValueError:
+            largo = -1
+        if tipo != "application/x-www-form-urlencoded":
+            self._cajita_estado(415, "No válido", "El envío tiene que venir del formulario.")
+            return None
+        if largo < 0 or largo > cajita.TOPE_CUERPO:
+            self._cajita_estado(413 if largo > 0 else 411, "No válido", "Envío demasiado grande.")
+            return None
+        try:
+            crudo = self.rfile.read(largo).decode("utf-8")
+        except (TimeoutError, UnicodeDecodeError):
+            self.close_connection = True
+            self._cajita_estado(400, "No válido", "El envío llegó roto.")
+            return None
+        try:
+            campos = parse_qs(crudo, keep_blank_values=True, max_num_fields=40,
+                              strict_parsing=False)
+        except ValueError:
+            self._cajita_estado(400, "No válido", "El envío llegó roto.")
+            return None
+        return {k: v[0] for k, v in campos.items() if v}
+
+    def _entorno_cajita(self):
+        if self.entorno_cajita is not None:
+            return self.entorno_cajita
+        from lasecre import cajita
+        from lasecre.rutas import Rutas
+
+        rutas = Rutas()
+        return cajita.entorno_real(rutas.raiz_estado, rutas.db_estado, rutas.buzon)
+
+    def _acceso_cajita(self) -> tuple:
+        if self.acceso_cajita is None:
+            from lasecre import cajita
+
+            # Una vez por proceso: el dueño sale de `tailscale status` si no está fijo.
+            type(self).acceso_cajita = (cajita.dueno_tailnet(), cajita.ips_permitidas())
+        return self.acceso_cajita
+
+    def _cajita_estado(self, codigo: int, titulo: str, texto: str,
+                       extra: dict | None = None) -> None:
+        from lasecre import cajita
+
+        respuesta = cajita.Respuesta(codigo, "")
+        respuesta.cuerpo = cajita.pagina_estado(titulo, texto, respuesta.nonce)
+        self._cajita_responder(respuesta, extra)
+
+    def _cajita_responder(self, respuesta, extra: dict | None = None) -> None:
+        from lasecre import cajita
+
+        datos = respuesta.cuerpo.encode("utf-8")
+        self.send_response(respuesta.codigo)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(datos)))
+        for nombre, valor in {**cajita.cabeceras_seguras(respuesta.nonce), **(extra or {})}.items():
+            self.send_header(nombre, valor)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(datos)
+
+    def do_GET(self) -> None:  # noqa: N802 (nombre de http.server)
+        if _es_cajita(self.path):
+            self._cajita("GET")
+            return
+        if self.path.split("?")[0] == "/logo.jpg":
+            self._logo()
+            return
+        icono = ICONO.match(self.path.split("?")[0])
+        if icono:
+            self._fichero(ICONOS / f"{icono.group(1)}.png", "image/png")
+            return
+        ruta = self.path.split("?")[0]
+        if ruta == "/":
+            self._bienvenida("GET")
+            return
+        if ruta.rstrip("/") == SALUD:
+            from lasecre import instancia
+            from lasecre.rutas import Rutas
+            self._json(200, {"ok": True, "version": version(),
+                             "instancia": instancia.huella(Rutas().raiz_estado)})
+            return
+        if ruta.rstrip("/") == INSTANCIA:
+            self._instancia()
+            return
+        if ruta.rstrip("/") == DISPOSITIVOS:
+            self._lista_dispositivos()
+            return
+        if (self._actualizacion() or self._onboarding() or self._issues() or self._ola1_get(ruta.rstrip("/"))
+                or self._gestion()):
+            return
+        ocurrencias = OCURRENCIAS.match(ruta)
+        if ocurrencias:
+            if not (self._del_dueno() or self._autorizado()):
+                self._json(403, {"ok": False, "error": "no permitido"})
+                return
+            self._ocurrencias(ocurrencias.group(1))
+            return
+        if ruta.rstrip("/") == "/api/avisos":
+            if not (self._del_dueno() or self._autorizado()):
+                self._json(403, {"ok": False, "error": "no permitido"})
+                return
+            self._api()
+            return
+        if ruta.rstrip("/") == "/api/ajustes":
+            self._ajustes()
+            return
+        if ruta == "/a" or ruta.startswith("/a/"):
+            if not self._del_dueno():
+                self._responder(403, "<p>No permitido: solo el dueño del tailnet, desde su Mac "
+                                     "o su iPhone.</p>")
+                return
+            if ruta in ("/a", "/a/") or AVISO.match(ruta):
+                self._aviso(AVISO.match(ruta))
+            else:
+                self._responder(404, "<p>Enlace no válido.</p>")
+            return
+        coincide = HILO.match(ruta)
+        if not coincide:
+            self._responder(404, "<p>Enlace no válido.</p>")
+            return
+        # La página puente de un hilo es del módulo T3 (`lasecre_t3.puente`); sin él, no hay hilos.
+        from lasecre import modulo
+
+        t3 = modulo.api("t3")
+        if t3 is None:
+            self._responder(404, "<p>Enlace no válido.</p>")
+            return
+        self._responder(*t3.puente.responder(coincide.group(1)))
+
+    def _del_dueno(self) -> bool:
+        """La misma regla que la cajita (`cajita.permitido`): por `tailscale
+        serve`, el login del dueño y una IP de la lista (Mac, iPhone); sin
+        `X-Forwarded-For`, solo una petición local directa. Los avisos llevan
+        asuntos de correo y de la universidad (2026-12-07)."""
+        from lasecre import cajita
+
+        cabeceras = {k.lower(): v for k, v in self.headers.items()}
+        dueno, ips = self._acceso_cajita()
+        return cajita.permitido(cabeceras, self.client_address[0], dueno, ips)
+
+    def _aviso(self, coincide) -> None:
+        from lasecre import avisos, eventos, pagina_aviso
+        from lasecre.rutas import Rutas
+        from lasecre.telegram import usuario_del_bot
+
+        ahora = datetime.now(timezone.utc)
+        raiz = Rutas().raiz_estado
+        try:
+            libro = eventos.Libro(raiz)
+            if coincide is None:
+                self._responder(200, pagina_aviso.lista(
+                    libro.recientes(limite=60, activos=False), ahora=ahora))
+                return
+            fila = libro.buscar(coincide.group(1))
+        except Exception as fallo:  # noqa: BLE001 — sin libro, la página lo dice
+            print(f"aviso: no pude leer eventos: {type(fallo).__name__}", file=sys.stderr)
+            self._responder(500, "<p>No he podido leer los avisos.</p>")
+            return
+        if fila is None:
+            self._responder(404, pagina_aviso.lista([], ahora=ahora).replace(
+                "No hay avisos apuntados.", "Este aviso ya no está apuntado."))
+            return
+        try:
+            bot = usuario_del_bot(raiz, env_perfil=avisos._env_perfil())
+        except Exception:  # noqa: BLE001 — sin bot, la página va sin «Hablar con la secre»
+            bot = ""
+        self._responder(200, pagina_aviso.pagina(fila, bot=bot, ahora=ahora))
+
+    def _ajustes(self) -> None:
+        from lasecre.rutas import Rutas
+
+        if not self._autorizado():
+            self._json(401, {"ok": False, "error": "sin autorizar"})
+            return
+        try:
+            self._json(200, estado_ajustes(Rutas().raiz_estado))
+        except Exception as fallo:  # noqa: BLE001
+            print(f"api: no pude leer los ajustes: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido leer los ajustes"})
+
+    def _api(self) -> None:
+        """Los últimos avisos en JSON, para la app del iPhone (`ios/Avisos`)."""
+        from lasecre import avisos, eventos, pagina_aviso
+        from lasecre.rutas import Rutas
+        from lasecre.telegram import usuario_del_bot
+
+        from urllib.parse import parse_qs, urlsplit
+
+        try:
+            estado, limite = pagina_aviso.filtros(parse_qs(urlsplit(self.path).query))
+        except ValueError as error:
+            self._json(400, {"ok": False, "error": str(error)})
+            return
+        raiz = Rutas().raiz_estado
+        try:
+            libro = eventos.Libro(raiz)
+            filas = libro.recientes(limite=pagina_aviso.LIMITE_MAX, activos=False)
+            historial = libro.respuestas_de([f.short_id for f in filas])
+            leidos = libro.leidos([f.short_id for f in filas])
+        except Exception as fallo:  # noqa: BLE001
+            print(f"api: no pude leer eventos: {type(fallo).__name__}", file=sys.stderr)
+            self._responder(500, '{"error": "sin avisos"}', "application/json")
+            return
+        try:
+            bot = usuario_del_bot(raiz, env_perfil=avisos._env_perfil())
+        except Exception:  # noqa: BLE001
+            bot = ""
+        datos = pagina_aviso.api(filas, bot=bot, respuestas=lambda sid: historial.get(sid, []),
+                                 leidos=leidos,
+                                 estado=estado, limite=limite)
+        self._responder(200, json.dumps(datos, ensure_ascii=False), "application/json")
+
+    def _ocurrencias(self, short_id: str) -> None:
+        """`GET /api/avisos/<id>/ocurrencias`: cada vez que llegó el aviso (`pagina_aviso.ocurrencias_api`)."""
+        from lasecre import eventos, pagina_aviso
+        from lasecre.rutas import Rutas
+
+        try:
+            libro = eventos.Libro(Rutas().raiz_estado)
+            fila = libro.buscar(short_id)
+            apuntadas = libro.ocurrencias(short_id) if fila else []
+        except Exception as fallo:  # noqa: BLE001
+            print(f"api: no pude leer ocurrencias: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "sin ocurrencias"})
+            return
+        if fila is None:
+            self._json(404, {"ok": False, "error": "ese aviso no está apuntado"})
+            return
+        self._json(200, pagina_aviso.ocurrencias_api(fila, apuntadas))
+
+    # --- emparejamiento por dispositivo (contrato v1, §3) --------------------------------
+
+    def _limite(self) -> Limite:
+        if type(self).limite_emparejar is None:
+            type(self).limite_emparejar = Limite()
+        return type(self).limite_emparejar
+
+    def _emparejar(self) -> None:
+        """`POST /api/emparejar`: sin token, el código es la llave. Ni el cuerpo
+        ni el token van al log."""
+        from lasecre import instancia
+        from lasecre.dispositivos import CodigoCaducado, CodigoDesconocido, Dispositivos
+
+        limite = self._limite()
+        if limite.bloqueado():
+            self.close_connection = True
+            self._json(429, {"ok": False, "error": "demasiados intentos; prueba en un minuto"})
+            return
+        try:
+            raiz = self._raiz()
+            inst = instancia.leer(raiz)
+        except Exception as fallo:  # noqa: BLE001
+            print(f"emparejar: no pude leer la instancia: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido emparejar"})
+            return
+        if login_ajeno(self.headers.get("Tailscale-User-Login"), inst):
+            self.close_connection = True
+            self._json(403, {"ok": False, "error": "solo el dueño de esta instancia"})
+            return
+        datos = self._cuerpo_json(TOPE_CUERPO)
+        if datos is _SIN_CUERPO:
+            return
+        try:
+            codigo, nombre, plataforma = datos_emparejar(datos)
+        except Invalido as error:
+            self._json(400, {"ok": False, "error": str(error)})
+            return
+        try:
+            token, dispositivo = Dispositivos(raiz).canjear(codigo, nombre, plataforma)
+        except CodigoDesconocido:
+            limite.fallo()
+            self._json(401, {"ok": False, "error": "ese código no existe"})
+            return
+        except CodigoCaducado:
+            limite.fallo()
+            self._json(410, {"ok": False, "error": "ese código ha caducado o ya se usó"})
+            return
+        except Exception as fallo:  # noqa: BLE001
+            print(f"emparejar: falló: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido emparejar"})
+            return
+        self._json(200, {"ok": True, "token": token,
+                         "dispositivo": {"id": dispositivo.id, "nombre": dispositivo.nombre},
+                         "instancia": {"nombre": inst.nombre if inst else "Naru",
+                                       "dueno": _dueno_visible(inst),
+                                       "url": inst.url if inst else None}})
+
+    def _lista_dispositivos(self) -> None:
+        """`GET /api/dispositivos`: el dueño por Tailscale o un token."""
+        from lasecre.dispositivos import Dispositivos
+
+        este = self._dispositivo()
+        if este is None and not (self._de_siempre() or self._del_dueno()):
+            self._json(401, {"ok": False, "error": "sin autorizar"})
+            return
+        try:
+            filas = [{"id": d.id, "nombre": d.nombre, "plataforma": d.plataforma,
+                      "creado": d.creado, "ultimo_uso": d.ultimo_uso,
+                      "este": este is not None and d.id == este.id}
+                     for d in Dispositivos(self._raiz()).lista()]
+        except Exception as fallo:  # noqa: BLE001
+            print(f"api: no pude leer los dispositivos: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido leerlos"})
+            return
+        self._json(200, {"dispositivos": filas})
+
+    def _revocar(self, id_: str) -> None:
+        """`POST /api/dispositivos/<id>/revocar`: su token deja de valer al momento."""
+        from lasecre.dispositivos import Dispositivos
+
+        if not (self._autorizado() or self._del_dueno()):
+            self._json(401, {"ok": False, "error": "sin autorizar"})
+            return
+        try:
+            from lasecre import apns
+            quitado = Dispositivos(self._raiz()).revocar(id_)
+            apns.Dispositivos(self._raiz()).desvincular(id_)
+        except Exception as fallo:  # noqa: BLE001
+            print(f"api: no pude revocar: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido revocarlo"})
+            return
+        if not quitado:
+            self._json(404, {"ok": False, "error": "ese dispositivo no existe"})
+            return
+        self._json(200, {"ok": True})
+
+    def _instancia(self) -> None:
+        """`GET /api/instancia` (token)."""
+        if not self._autorizado():
+            self._json(401, {"ok": False, "error": "sin autorizar"})
+            return
+        try:
+            self._json(200, estado_instancia(self._raiz()))
+        except Exception as fallo:  # noqa: BLE001
+            print(f"api: no pude leer la instancia: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido leer la instancia"})
+
+    # --- la web de bienvenida (contrato v1, §5) -----------------------------------------
+
+    def _no_existe(self, metodo: str) -> None:
+        if metodo == "GET":
+            self._responder(404, "<p>Enlace no válido.</p>")
+        else:
+            self._json(404, {"ok": False, "error": "no existe"})
+
+    def _bienvenida(self, metodo: str) -> None:
+        """`GET /` y `POST /api/setup/<paso>` a `lasecre.asistente_web.manejar`,
+        que decide quién entra. Sin ese módulo, o si contesta None, 404."""
+        import importlib
+
+        try:
+            asistente = importlib.import_module("lasecre.asistente_web")
+        except ImportError:
+            self.close_connection = True
+            self._no_existe(metodo)
+            return
+        cuerpo = b""
+        if metodo == "POST":
+            try:
+                largo = int(self.headers.get("Content-Length") or "0")
+            except ValueError:
+                largo = -1
+            if largo < 0 or largo > TOPE_CUERPO:
+                self.close_connection = True
+                self._json(413 if largo > 0 else 400, {"ok": False, "error": "cuerpo no válido"})
+                return
+            try:
+                cuerpo = self.rfile.read(largo)
+            except TimeoutError:
+                self.close_connection = True
+                return
+        cabeceras = {k.lower(): v for k, v in self.headers.items()}
+        try:
+            respuesta = asistente.manejar(metodo, self.path, cabeceras, cuerpo,
+                                          self.client_address[0])
+        except Exception as fallo:  # noqa: BLE001 — ni el cuerpo ni las claves al log
+            print(f"bienvenida: falló: {type(fallo).__name__}", file=sys.stderr)
+            self._json(500, {"ok": False, "error": "no he podido hacerlo"})
+            return
+        if respuesta is None:
+            self._no_existe(metodo)
+            return
+        codigo, tipo, datos = respuesta
+        self.send_response(codigo)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Content-Length", str(len(datos)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(datos)
+
+    def _logo(self) -> None:
+        self._fichero(LOGO, "image/jpeg")
+
+    def _fichero(self, ruta: Path, tipo: str) -> None:
+        try:
+            datos = ruta.read_bytes()
+        except OSError:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Content-Length", str(len(datos)))
+        self.send_header("Cache-Control", "max-age=86400")
+        self.end_headers()
+        self.wfile.write(datos)
+
+    def _responder(self, codigo: int, cuerpo: str, tipo: str = "text/html") -> None:
+        datos = cuerpo.encode()
+        self.send_response(codigo)
+        self.send_header("Content-Type", f"{tipo}; charset=utf-8")
+        self.send_header("Content-Length", str(len(datos)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(datos)
+
+    def log_message(self, formato: str, *args) -> None:
+        # El token de una cajita es la llave: nunca al journal.
+        print(tapar_log(formato % args), file=sys.stderr)
+
+
+# Marca de «ya contesté» de `Puente._cuerpo_json` (un JSON nunca es este objeto).
+_SIN_CUERPO = object()
+
+
+def _es_cajita(ruta: str) -> bool:
+    return ruta == "/s" or ruta.startswith("/s/") or ruta.startswith("/s?")
+
+
+def barrer_cajitas(cada_s: float = 60.0) -> None:
+    """Caduca cajitas y borra los ficheros de `archivo` vencidos, cada minuto.
+    De paso, poda el diario del chat de la app y sus adjuntos (30 días)."""
+    from lasecre import cajita, chat_adjuntos, chat_app
+    from lasecre.rutas import Rutas
+
+    raiz = Rutas().raiz_estado
+    cajitas = cajita.Cajitas(cajita.raiz_de(raiz))
+    diario = chat_app.DiarioChat(raiz)
+    while True:
+        ahora = datetime.now(timezone.utc)
+        try:
+            cajitas.barrer(ahora)
+        except Exception as fallo:  # noqa: BLE001 — el barrido sigue
+            print(f"cajita: el barrido falló: {type(fallo).__name__}", file=sys.stderr)
+        try:
+            if diario.ruta.exists():
+                repartir_chat(diario)
+        except Exception as fallo:
+            print(f"chat: reintento fallido: {type(fallo).__name__}", file=sys.stderr)
+        try:
+            if diario.ruta.exists():
+                diario.podar(ahora)
+            chat_adjuntos.Adjuntos(raiz).limpiar(ahora)
+        except Exception as fallo:  # noqa: BLE001
+            print(f"chat: la poda falló: {type(fallo).__name__}", file=sys.stderr)
+        time.sleep(cada_s)
+
+
+def main() -> None:
+    Puente._control_web()  # Rearma o libera la reserva aunque el iPhone no vuelva a conectarse.
+    threading.Thread(target=barrer_cajitas, name="barrer-cajitas", daemon=True).start()
+    ThreadingHTTPServer(("127.0.0.1", PUERTO), Puente).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

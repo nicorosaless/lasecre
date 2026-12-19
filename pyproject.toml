@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "lasecre"
+version = "0.1.0"
+description = "Dominio puro de la secretaria UPC: estados, 2FA, evidencia, permisos, rutas"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pillow>=10"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["lasecre"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "modulos"]
+addopts = "-q"

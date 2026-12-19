@@ -1,0 +1,117 @@
+contrato = 1
+
+[pack]
+slug = "upc-raco-atenea"
+nombre = "Racó FIB y Atenea (UPC)"
+version = "1.0.0"
+autor = "lasecre"
+licencia = "MIT"
+descripcion = "Avisa de bústies nuevas, plazos que se mueven y entregas a 48 h y 6 h en el Racó y Atenea."
+categoria = "universidad"
+
+[permisos]
+solo_lectura_api = true
+sin_login = true
+red_dominios = ["api.fib.upc.edu", "atenea.upc.edu"]
+escritura = []
+datos_que_lee = [
+  "Racó: título, asignatura, grupo y fecha límite de jo/practiques",
+  "Atenea: cursos, nombre y fechas de cada tarea, y si está entregada",
+]
+datos_que_no_lee = [
+  "Enunciados, comentarios e introducciones",
+  "Adjuntos y ficheros entregados",
+  "Notas y foros",
+]
+
+[[secretos]]
+nombre = "raco_oauth"
+origen = "pw"
+entrada_pw = "raco-oauth-fib"
+campo = "password"
+rota = true
+para = "Leer tus prácticas del Racó con la app OAuth de la FIB (solo lectura)."
+
+[[secretos]]
+nombre = "atenea_token"
+origen = "cajita"
+entrada_pw = "atenea-ws-token"
+campo = "password"
+rota = false
+para = "Leer tus tareas y entregas de Atenea (solo funciones de lectura)."
+
+[frecuencia]
+cada = "2h"
+ventana = "08:20-22:20"
+zona = "Europe/Madrid"
+minimo = "30m"
+
+[[emite]]
+clase = "nueva"
+grupo = "agenda"
+clave = "{fuente}:{id}"
+urgencia_max = "alta"
+con_plazo = true
+cierra = false
+live_activity = true
+
+[[emite]]
+clase = "plazo_movido"
+grupo = "agenda"
+clave = "{fuente}:{id}"
+urgencia_max = "alta"
+con_plazo = true
+cierra = false
+live_activity = true
+
+[[emite]]
+clase = "hito_48h"
+grupo = "agenda"
+clave = "{fuente}:{id}"
+urgencia_max = "normal"
+con_plazo = true
+cierra = false
+live_activity = false
+
+[[emite]]
+clase = "hito_6h"
+grupo = "agenda"
+clave = "{fuente}:{id}"
+urgencia_max = "alta"
+con_plazo = true
+cierra = false
+live_activity = true
+
+[[emite]]
+clase = "entregada"
+grupo = "agenda"
+clave = "{fuente}:{id}"
+urgencia_max = "normal"
+con_plazo = true
+cierra = true
+live_activity = false
+
+[[emite]]
+clase = "sin_sesion"
+grupo = "cuentas"
+clave = "vigilante-raco:sesion"
+urgencia_max = "normal"
+con_plazo = false
+cierra = false
+live_activity = false
+
+[[emite]]
+clase = "sesion_recuperada"
+grupo = "cuentas"
+clave = "vigilante-raco:sesion"
+urgencia_max = "normal"
+con_plazo = false
+cierra = true
+live_activity = false
+
+[verificador]
+tipos = ["entrega"]
+evidencia = [
+  "atenea:mod_assign_get_submission_status → lastattempt.submission.status == 'submitted'",
+  "racó: jo/practiques → campo entregada o lliurada, solo si la API lo trae",
+]

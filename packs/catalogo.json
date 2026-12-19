@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "packs": [
+    {
+      "slug": "upc-raco-atenea",
+      "nombre": "Racó FIB y Atenea (UPC)",
+      "version": "1.0.0",
+      "autor": "lasecre",
+      "licencia": "MIT",
+      "categoria": "universidad",
+      "descripcion": "Avisa de bústies nuevas, plazos que se mueven y entregas a 48 h y 6 h en el Racó y Atenea.",
+      "permisos": {
+        "solo_lectura_api": true,
+        "sin_login": true,
+        "red_dominios": [
+          "api.fib.upc.edu",
+          "atenea.upc.edu"
+        ],
+        "escritura": [],
+        "datos_que_lee": [
+          "Racó: título, asignatura, grupo y fecha límite de jo/practiques",
+          "Atenea: cursos, nombre y fechas de cada tarea, y si está entregada"
+        ],
+        "datos_que_no_lee": [
+          "Enunciados, comentarios e introducciones",
+          "Adjuntos y ficheros entregados",
+          "Notas y foros"
+        ]
+      },
+      "sha256": "6edb79a5d8b71f5eb55835cc86945553b44f699e4e0cd141ea635d8c2c96040d",
+      "verificada": true
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+name: lasecre
+version: 0.1.0
+description: >-
+  Traspaso de códigos 2FA y de aprobaciones entre Telegram y el navegador, sin
+  que el código pase por el LLM, por state.db ni por los logs; y un mensaje de
+  estado por turno que cuenta lo que hace y se borra al acabar.
+author: lasecre
+kind: standalone
+provides_hooks:
+  - pre_gateway_dispatch
+  - transform_llm_output
+  - pre_llm_call
+  - pre_tool_call
+  - on_session_end

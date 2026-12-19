@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""secre-whatsapp-vincular — enseña el QR de WhatsApp a la persona por el tailnet.
+
+mcp-whatsapp sirve el QR en 127.0.0.1:8765/pair, pero ese puerto también
+sirve /mcp con todas sus herramientas (enviar incluido) y sin autenticación,
+así que no se publica. Este script levanta un proxy en 127.0.0.1:8471 que
+solo deja pasar GET /pair y GET /pair/qr.png, lo publica con
+`tailscale serve` (solo tailnet) e imprime la URL. Cuando la página dice que
+ya está vinculado, o al acabar el plazo (24 horas por defecto), retira el
+mapeo y sale.
+
+    secre-whatsapp-vincular [minutos]
+"""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ORIGEN = "http://127.0.0.1:8765"
+PUERTO = 8471
+def _url() -> str:
+    """La página de vincular, en el host de la instancia (`instancia.url_publica`)."""
+    from urllib.parse import urlsplit
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from lasecre.instancia import url_publica
+    from lasecre.rutas import raiz_del_entorno
+
+    host = urlsplit(url_publica(raiz_del_entorno())).hostname or "localhost"
+    return f"https://{host}:{PUERTO}/pair"
+PERMITIDO = {"/pair", "/pair/qr.png"}
+# El daemon limita /pair a 5 peticiones por minuto y el QR a 10, y su propia
+# página se recarga cada 5 s: a los pocos refrescos responde 429. Así que la
+# página la sirve este proxy (no se le pide nunca /pair al daemon), el QR se
+# cachea 8 s y la vinculación se detecta en la base de sesión, no por HTTP.
+CACHE_QR = 8.0
+# mcp-whatsapp solo genera QR unos 160 s tras arrancar (la sesión de vinculación
+# de WhatsApp caduca) y después sigue sirviendo el último, ya muerto: el móvil
+# dice «no se pueden vincular dispositivos». Así que, si la sesión tiene más de
+# VIDA_QR segundos cuando la persona abre la página, se reinicia el lector (es nuestro
+# propio servicio) para que empiece una nueva.
+VIDA_QR = 120.0
+SERVICIO = "secretaria-upc-whatsapp.service"
+_sesion = {"inicio": -1e9}
+_cerrojo = threading.Lock()
+SESION = Path(os.path.expanduser("~/.local/state/secretaria-upc/whatsapp/whatsapp.db"))
+PAGINA = b"""<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="refresh" content="8"><title>Vincular WhatsApp</title>
+<style>body{font-family:system-ui,sans-serif;text-align:center;margin:3rem}</style></head>
+<body><h1>Vincular WhatsApp a la secre</h1>
+<p>WhatsApp en el m\xc3\xb3vil &gt; Dispositivos vinculados &gt; Vincular un dispositivo.</p>
+<img src="/pair/qr.png" width="300" height="300" alt="QR">
+<p><small>El QR cambia cada pocos segundos; la p\xc3\xa1gina se recarga sola.</small></p></body></html>"""
+HECHO = b"""<!doctype html><html><head><meta charset="utf-8"><title>Vinculado</title></head>
+<body style="font-family:system-ui;text-align:center;margin:3rem"><h1>Vinculado</h1>
+<p>Ya puedes cerrar esta pesta\xc3\xb1a.</p></body></html>"""
+_qr: dict = {}
+LIMITE = int(sys.argv[1]) * 60 if len(sys.argv) > 1 else 24 * 60 * 60
+
+
+def leer(ruta: str) -> tuple[int, str, bytes]:
+    try:
+        with urllib.request.urlopen(ORIGEN + ruta, timeout=10) as r:
+            return r.status, r.headers.get("Content-Type", "text/html"), r.read()
+    except urllib.error.HTTPError as error:
+        return error.code, "text/plain", error.read()
+
+
+class Proxy(BaseHTTPRequestHandler):
+    def do_GET(self):  # noqa: N802
+        ruta = self.path.split("?")[0]
+        if ruta not in PERMITIDO:
+            self.send_error(404)
+            return
+        if ruta == "/pair":
+            hecho = vinculado()
+            if not hecho:
+                sesion_fresca()
+            estado, tipo, cuerpo = 200, "text/html; charset=utf-8", HECHO if hecho else PAGINA
+        elif time.monotonic() - _qr.get("cuando", -99) < CACHE_QR:
+            estado, tipo, cuerpo = _qr["respuesta"]
+        elif time.monotonic() - _sesion["inicio"] > VIDA_QR + 40:
+            # Sin sesión viva no hay QR que valga: nunca uno caducado.
+            estado, tipo, cuerpo = 503, "text/plain", b"recarga la pagina"
+        else:
+            estado, tipo, cuerpo = leer(ruta)
+            if estado == 200:
+                _qr.update(cuando=time.monotonic(), respuesta=(estado, tipo, cuerpo))
+        self.send_response(estado)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(cuerpo)
+
+    def log_message(self, *args):
+        pass
+
+
+def sesion_fresca() -> None:
+    """Reinicia el lector si su sesión de vinculación ya no puede dar QR válidos."""
+    with _cerrojo:
+        if time.monotonic() - _sesion["inicio"] < VIDA_QR:
+            return
+        subprocess.run(["systemctl", "--user", "restart", SERVICIO], capture_output=True, timeout=30)
+        _qr.clear()
+        for _ in range(20):  # el daemon tarda ~1 s en tener el primer QR
+            time.sleep(0.5)
+            if leer("/pair/qr.png")[0] == 200:
+                break
+        _sesion["inicio"] = time.monotonic()
+
+
+def vinculado() -> bool:
+    """Hay un dispositivo en la base de sesión de whatsmeow (sin gastar HTTP)."""
+    try:
+        conexion = sqlite3.connect(f"file:{SESION}?mode=ro", uri=True, timeout=5)
+        try:
+            return conexion.execute("SELECT COUNT(*) FROM whatsmeow_device").fetchone()[0] > 0
+        finally:
+            conexion.close()
+    except sqlite3.Error:
+        return False
+
+
+def main() -> int:
+    if vinculado():
+        print("WhatsApp ya está vinculado.")
+        return 0
+    servidor = ThreadingHTTPServer(("127.0.0.1", PUERTO), Proxy)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    subprocess.run(["tailscale", "serve", "--bg", f"--https={PUERTO}", f"http://127.0.0.1:{PUERTO}"],
+                   check=True, capture_output=True)
+    print(f"Abre {_url()} en el Mac y escanéalo con WhatsApp > Dispositivos vinculados.", flush=True)
+    try:
+        inicio = time.monotonic()
+        while time.monotonic() - inicio < LIMITE:
+            if vinculado():
+                print("Vinculado.")
+                return 0
+            time.sleep(3)
+        print(f"Se acabaron los {LIMITE // 60} minutos sin vincular; vuelve a lanzar secre-whatsapp-vincular.")
+        return 1
+    finally:
+        subprocess.run(["tailscale", "serve", f"--https={PUERTO}", "off"], capture_output=True)
+        servidor.shutdown()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

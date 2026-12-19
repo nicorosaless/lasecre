@@ -1,0 +1,4 @@
+@import "tailwindcss";
+@import "uniwind";
+
+/* Los colores viven en src/tema/tokens.ts (modo × acento). Aquí solo maquetación. */

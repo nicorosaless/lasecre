@@ -1,0 +1,10 @@
+# Claves públicas que firman las versiones de lasecre (formato allowed_signers
+# de ssh-keygen; docs/lasecre/plan-instalar.md §3). Una línea por clave:
+#
+#   lasecre namespaces="lasecre-version" ssh-ed25519 AAAA…
+#
+# Vacío: esta instalación no acepta versiones de ningún canal. Las claves
+# privadas nunca van en el repo.
+#
+# La del autor (martes 15 de diciembre de 2026); la privada está en `pw` (lasecre-firma-versiones).
+lasecre namespaces="lasecre-version" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDDP8Ze1IOnFVsEEbgu0D7L56YH+wLehEX0tl9UAcXTJ

@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""secre-conexiones — una sonda barata por conexión de la secre, y su inventario.
+
+    secre-conexiones sondear                 todas las sondas, en paralelo (timer diario 07:30)
+    secre-conexiones sondear --solo todoist  solo una
+    secre-conexiones ver                     el inventario (`conexiones.json`) en texto
+    secre-conexiones ver --json              el mismo resumen que leerá la web
+
+Cada sonda es de solo lectura, tarda menos de `PLAZO_S` y no gasta tokens de
+modelo. Reutiliza los clientes del repo (Composio, API de la FIB, Atenea, MCP
+de T3, Telegram, Bark) en vez de rehacer la autenticación. Lo que se apunta
+va por `lasecre.conexiones.anotar(..., sonda=True)`: una sonda buena no
+borra un fallo `nuestro` del uso real.
+
+Sin sonda, solo alimentadas por el uso real:
+
+- Las `sesion_web` (como `raco_web`): abrir la sesión mueve el Chrome de la secre y
+  puede pedir un 2FA a la persona.
+
+Nunca imprime una clave, un token ni la llave de Bark: los errores salen ya
+pasados por `conexiones.limpiar`.
+
+Sale con 0 aunque alguna conexión falle: lo roto queda en el inventario y lo
+cuenta el buenos días (C3), no un unit en rojo.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Callable
+from urllib.parse import urlsplit
+
+REPO = Path(os.environ.get("SECRETARIA_REPO") or Path(__file__).resolve().parents[1])
+sys.path.insert(0, str(REPO))
+
+from lasecre import conexiones as cx  # noqa: E402
+
+PLAZO_S = 10.0
+RED_S = 8            # timeout de cada petición HTTP, dentro del plazo
+GRACIA_S = 20.0      # antes de salir, lo que se espera a una sonda rezagada
+PERFIL = Path(os.environ.get("SECRE_PERFIL", Path.home() / ".hermes/profiles/secretaria-upc"))
+ENV_PERFIL = PERFIL / ".env"
+WHATSAPP_MCP = "http://127.0.0.1:8765/mcp"
+PROXY = "http://127.0.0.1:8317"
+
+Sonda = Callable[[], object]
+_REZAGADAS: list[threading.Thread] = []
+
+
+# --- sondas reales (solo lectura) ---------------------------------------------------
+
+
+def _composio(slug: str, datos: dict, cuenta: str | None, clave: str) -> Sonda:
+    def sonda():
+        from lasecre.composio import Composio
+
+        data = Composio(timeout_s=PLAZO_S).ejecutar(slug, datos, cuenta)
+        if clave not in data:
+            raise RuntimeError(f"{slug}: respuesta sin `{clave}` (ilegible)")
+    return sonda
+
+
+def _http_json(url: str, cabeceras: dict[str, str] | None = None, cuerpo: bytes | None = None):
+    peticion = urllib.request.Request(url, data=cuerpo, headers=cabeceras or {})
+    try:
+        with urllib.request.urlopen(peticion, timeout=RED_S) as r:
+            return r.headers, r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"HTTP {exc.code} {exc.reason}") from None
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"no responde ({exc.reason})") from None
+
+
+def sonda_enlace_t3():
+    from lasecre.pushes import base_paginas
+
+    if not base_paginas():
+        raise RuntimeError("la instancia no tiene URL (secre setup servicios)")
+    _http_json(base_paginas() + "/logo.jpg")
+
+
+def comprobar_whatsapp(texto: str) -> None:
+    """`pairing_status` del demonio: solo vale `ready`."""
+    try:
+        estado = str(json.loads(texto).get("state", ""))
+    except (ValueError, AttributeError):
+        raise RuntimeError("WhatsApp: pairing_status ilegible") from None
+    if estado == "ready":
+        return
+    if any(p in estado for p in ("pair", "logged", "unlink", "qr")):
+        raise RuntimeError(f"WhatsApp sin vincular (estado {estado}): login required")
+    raise RuntimeError(f"WhatsApp no está listo (estado {estado or 'vacío'})")
+
+
+def sonda_whatsapp():
+    cab = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    inicio = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "secre-conexiones", "version": "1"}}}
+    cabeceras, _ = _http_json(WHATSAPP_MCP, cab, json.dumps(inicio).encode())
+    if cabeceras.get("Mcp-Session-Id"):
+        cab["Mcp-Session-Id"] = cabeceras["Mcp-Session-Id"]
+    _http_json(WHATSAPP_MCP, cab, json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode())
+    llamada = {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+               "params": {"name": "pairing_status", "arguments": {}}}
+    _, texto = _http_json(WHATSAPP_MCP, cab, json.dumps(llamada).encode())
+    if texto.lstrip().startswith("data:") or "\ndata:" in texto:
+        texto = next(l[5:] for l in texto.splitlines() if l.startswith("data:"))
+    try:
+        contenido = json.loads(texto)["result"]["content"][0]["text"]
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise RuntimeError("WhatsApp: respuesta MCP ilegible") from None
+    comprobar_whatsapp(contenido)
+
+
+def _env_perfil() -> dict[str, str]:
+    from lasecre.telegram import leer_env
+
+    return leer_env(ENV_PERFIL) if ENV_PERFIL.exists() else {}
+
+
+def sonda_cliproxy():
+    clave = _env_perfil().get("CLIPROXY_API_KEY", "").strip()
+    if not clave:
+        raise RuntimeError("falta CLIPROXY_API_KEY en el .env del perfil")
+    _, texto = _http_json(PROXY + "/v1/models", {"Authorization": f"Bearer {clave}"})
+    try:
+        if not json.loads(texto).get("data"):
+            raise RuntimeError("el proxy no lista ningún modelo")
+    except ValueError:
+        raise RuntimeError("/v1/models ilegible") from None
+
+
+def sonda_antigravity():
+    try:
+        from lasecre import cuotas
+    except ImportError:  # privado del autor: no sale al repo público
+        raise RuntimeError("esta instancia no tiene el respaldo de cuotas") from None
+
+    if not cuotas.leer_respaldo():
+        raise RuntimeError("el respaldo no tiene ninguna cuenta")
+
+
+def ping_bark(url: str) -> str:
+    """El `/ping` del servidor de Bark, sin la llave del dispositivo."""
+    partes = urlsplit(url)
+    return f"{partes.scheme}://{partes.netloc}/ping"
+
+
+def sonda_bark():
+    from lasecre.bark import Config
+
+    config = Config.leer()
+    if config is None:
+        raise RuntimeError("falta BARK_URL en bark.env")
+    if not config.cifra:
+        raise RuntimeError("falta BARK_CIFRADO_CLAVE válida en bark.env")
+    _, texto = _http_json(ping_bark(config.url))
+    if "pong" not in texto:
+        raise RuntimeError("Bark no contesta pong")
+
+
+def sonda_telegram():
+    from lasecre.telegram import Telegram
+
+    token = _env_perfil().get("TELEGRAM_BOT_TOKEN", "")
+    if not token:
+        raise RuntimeError("falta TELEGRAM_BOT_TOKEN en el .env del perfil")
+    if not Telegram(token, "0", timeout_s=RED_S)._json("getMe", {}).get("result", {}).get("is_bot"):
+        raise RuntimeError("getMe no devolvió un bot")
+
+
+def sondas_reales() -> dict[str, Sonda | None]:
+    """Las del núcleo y las que traen los módulos instalados (`Modulo.sondas`)."""
+    from lasecre import modulo
+
+    de_modulos: dict[str, Sonda | None] = {}
+    for m in modulo.MODULOS.values():
+        if m.sondas is not None:
+            de_modulos.update(m.sondas())
+    return de_modulos | {
+        "gmail_google": _composio("GMAIL_GET_PROFILE", {"user_id": "me"}, "google", "historyId"),
+        "gmail_upc": _composio("GMAIL_GET_PROFILE", {"user_id": "me"}, "upc", "historyId"),
+        "calendar": _composio("GOOGLECALENDAR_EVENTS_LIST", {
+            "calendarId": "primary", "maxResults": 1, "fields": "items(id)"}, "google", "items"),
+        "todoist": _composio("TODOIST_GET_ALL_PROJECTS", {}, None, "projects"),
+        "whatsapp": sonda_whatsapp,
+        "enlace_t3": sonda_enlace_t3,
+        "cliproxy": sonda_cliproxy,
+        "antigravity": sonda_antigravity,
+        "bark": sonda_bark,
+        "telegram": sonda_telegram,
+    }
+
+
+# --- sondear y ver ------------------------------------------------------------------
+
+
+def sondear(sondas: dict[str, Sonda | None], solo: str | None = None, plazo: float = PLAZO_S) -> list[dict]:
+    """Lanza las sondas en paralelo y anota cada resultado. Una que no acaba en
+    `plazo` cuenta como fallo de red y no se la espera."""
+    if solo is not None:
+        if solo not in sondas:
+            raise KeyError(solo)
+        sondas = {solo: sondas[solo]}
+    resultados: dict[str, tuple[bool, str, float]] = {}
+    hilos: dict[str, threading.Thread] = {}
+
+    def correr(nombre: str, sonda: Sonda) -> None:
+        inicio = time.monotonic()
+        try:
+            sonda()
+            resultados[nombre] = (True, "", time.monotonic() - inicio)
+        except Exception as fallo:  # noqa: BLE001
+            resultados[nombre] = (False, f"{type(fallo).__name__}: {fallo}", time.monotonic() - inicio)
+
+    for nombre, sonda in sondas.items():
+        if sonda is not None:
+            hilos[nombre] = threading.Thread(target=correr, args=(nombre, sonda), daemon=True,
+                                             name=f"sonda-{nombre}")
+            hilos[nombre].start()
+    limite = time.monotonic() + plazo
+    for hilo in hilos.values():
+        hilo.join(max(0.0, limite - time.monotonic()))
+
+    filas = []
+    for nombre, sonda in sondas.items():
+        if sonda is None:
+            cx.registrar(nombre)
+            filas.append({"nombre": nombre, "ok": None, "segundos": None, "error": "sin sonda"})
+            continue
+        if nombre in resultados:
+            ok, detalle, segundos = resultados[nombre]
+        else:
+            _REZAGADAS.append(hilos[nombre])
+            ok, detalle, segundos = False, f"la sonda no respondió en {plazo:.0f} s (timeout)", plazo
+        entrada = cx.anotar(nombre, ok, detalle, sonda=True)
+        filas.append({"nombre": nombre, "ok": ok, "segundos": round(segundos, 1),
+                      "error": entrada["error"] if not ok else ""})
+    return filas
+
+
+def _corto(iso: str | None) -> str:
+    return iso[:16].replace("T", " ") if iso else "—"
+
+
+def ver(como_json: bool = False) -> str:
+    filas = cx.resumen()
+    if como_json:
+        return json.dumps(filas, ensure_ascii=False, indent=2)
+    if not filas:
+        return "Inventario vacío: aún no ha corrido ninguna sonda.\n"
+    lineas = [f"{'conexión':<13} {'tipo':<10} {'estado':<22} {'último ok (UTC)':<17} acción"]
+    for e in filas:
+        if e.get("clase_error"):
+            estado = f"✗ {e['clase_error']} x{e.get('fallos_seguidos', 0)}" + (" ABIERTO" if e.get("abierto") else "")
+        elif e.get("ultimo_ok"):
+            estado = "ok"
+        else:
+            estado = "sin sonda"
+        lineas.append(f"{e['nombre']:<13} {str(e.get('tipo') or '—'):<10} {estado:<22} "
+                      f"{_corto(e.get('ultimo_ok')):<17} {e['accion'] if e.get('clase_error') else ''}".rstrip())
+        if e.get("error"):
+            lineas.append(f"{'':<13} error: {e['error']}")
+    return "\n".join(lineas) + "\n"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Sondas e inventario de conexiones de la secre.")
+    sub = parser.add_subparsers(dest="orden", required=True)
+    p_sondear = sub.add_parser("sondear", help="una sonda barata por conexión")
+    p_sondear.add_argument("--solo", help="solo esta conexión")
+    p_ver = sub.add_parser("ver", help="el inventario")
+    p_ver.add_argument("--json", action="store_true", help="el resumen en JSON (el de la web)")
+    args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+
+    if args.orden == "ver":
+        print(ver(args.json), end="")
+        return 0
+    try:
+        filas = sondear(sondas_reales(), args.solo)
+    except KeyError:
+        print(f"no conozco la conexión {args.solo!r}; las hay: {', '.join(sondas_reales())}", file=sys.stderr)
+        return 2
+    for f in filas:
+        marca = {True: "ok", False: "✗ ", None: "– "}[f["ok"]]
+        tiempo = f" {f['segundos']:.1f} s" if f["segundos"] is not None else ""
+        print(f"{marca:<3}{f['nombre']:<13}{tiempo}  {f['error']}".rstrip())
+    # Una sonda rezagada puede estar a mitad de renovar un token (Racó rota el
+    # refresh token): se la deja acabar antes de salir.
+    fin = time.monotonic() + GRACIA_S
+    for hilo in _REZAGADAS:
+        hilo.join(max(0.0, fin - time.monotonic()))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

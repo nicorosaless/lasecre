@@ -1,0 +1,17 @@
+# Consolida la memoria del día (lasecre/noche.py): la capa sin modelo y,
+# con el modelo de la instancia, lo propuesto de día pasa a MEMORY.md. Lo de
+# la nube solo si lo permitiste ([privacidad] consolidar_con_nube).
+[Unit]
+Description=La secre: consolidar la memoria (@PERFIL@)
+
+[Service]
+Type=oneshot
+ExecStart=@PYTHON@ -m lasecre.cli noche
+WorkingDirectory=@REPO@
+Environment="PYTHONPATH=@REPO@"
+Environment="SECRE_PERFIL=@PERFIL@"
+Environment="SECRETARIA_RAIZ_ESTADO=@ESTADO@"
+Environment="TZ=@ZONA@"
+TimeoutStartSec=30min
+Nice=10
+MemoryMax=512M

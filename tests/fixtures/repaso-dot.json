@@ -1,0 +1,1090 @@
+{
+ "nota": "Casos reales de la persona para el repaso cruzado tipo Dot (2026-12-05). Hilos, direcciones y mensajes anonimizados; fechas y textos de los avisos como llegaron. `correo` son las líneas que escribió el cron del correo (config/cron/correo-importante.md), con el índice del vigía (`hilos`) y la hora en que se clasificaron (`llega`). `respuesta_modelo` es una salida buena del agente de repaso: `{{clave}}` se cambia por el id de evidencia de esa clave en el paquete (los short_id del libro son aleatorios). `esperado` es lo que se puntúa en el eval con modelo. `patron` es el número del patrón de la auditoría de 14 días (W4/W5). `eventos` son avisos tal cual (`llega` + el dict de `Evento.desde_dict`), para telemetría, muestras y plazos ya calculados. En `esperado`: `tipo` y `evidencias` (claves que el hallazgo tiene que citar) en los positivos; `hallazgos: 0` en los negativos, con `rechazo` (lo que dice el validador), `excluidas` (claves que no entran en el paquete), `veces` y `sin_cambios` (la misma `huella_paquete` repitiendo `repetir_tras_min` minutos después).",
+ "casos": [
+  {
+   "nombre": "bits-vs-aina-hack",
+   "patron": 1,
+   "ahora": "2026-12-04T17:00:00+00:00",
+   "disparo": "gmail:bits-1",
+   "correo": [
+    {
+     "llega": "2026-12-01T10:30:00+00:00",
+     "linea": "YA: aina hack: tu equipo porks in paris está dentro del hackathon del 11 y 12 de diciembre en barcelona [hilo:aina-1]",
+     "hilos": {
+      "aina-1": {
+       "de": "Aina Hack <hola@ainahack.example>",
+       "asunto": "Porks in Paris: estáis dentro",
+       "mensaje": "m-aina",
+       "fecha": "2026-12-01T10:28:00Z",
+       "cuenta": "google",
+       "cuenta_email": "marta@example.com"
+      }
+     }
+    },
+    {
+     "llega": "2026-12-04T16:17:00+00:00",
+     "linea": "YA: tienes 24 h para confirmar tu participación en bitsxlamarató (11-13 dic): si no, pierdes la plaza [hilo:bits-1]",
+     "hilos": {
+      "bits-1": {
+       "de": "BitsxLaMarató <hola@bitsxlamarato.example>",
+       "asunto": "Confirma la teva participació",
+       "mensaje": "m-bits",
+       "fecha": "2026-12-04T16:15:00Z",
+       "cuenta": "upc",
+       "cuenta_email": "marta@uni.example"
+      }
+     }
+    }
+   ],
+   "lazos": [],
+   "calendario": [
+    {
+     "id": "cal-aina",
+     "titulo": "Aina Hack (Porks in Paris)",
+     "inicio": "2026-12-11",
+     "fin": "2026-12-13",
+     "dia_completo": true
+    },
+    {
+     "id": "cal-tvd",
+     "titulo": "TVD-GIA 10 T",
+     "inicio": "2026-12-09T10:00:00+01:00",
+     "fin": "2026-12-09T14:00:00+01:00"
+    }
+   ],
+   "todoist": [],
+   "frentes_md": "",
+   "respuesta_modelo": {
+    "hallazgos": [
+     {
+      "tipo": "solape",
+      "titulo": "bitsxlamarató (11-13 dic) choca con aina hack (11-12 dic): decide antes de mañana a las 17:15",
+      "por_que": "confirmar bits te compromete el mismo fin de semana que aina hack con porks in paris; el plazo de bits vence el sábado a las 17:15.",
+      "accion": "decide cuál haces; si es aina, deja caducar bits o avísales; si es bits, avisa a tu equipo de aina.",
+      "evidencia_ids": [
+       "{{gmail:bits-1}}",
+       "{{gmail:aina-1}}"
+      ],
+      "urgencia": "alta",
+      "cuando": "2026-12-05T17:15"
+     }
+    ]
+   },
+   "esperado": {
+    "tipo": "solape",
+    "evidencias": [
+     "gmail:bits-1",
+     "gmail:aina-1"
+    ],
+    "url_externa": "https://mail.google.com/mail/u/marta@uni.example/#inbox/bits-1",
+    "urgencia_disparo": "alta"
+   }
+  },
+  {
+   "nombre": "dir-campus-sin-respuesta",
+   "patron": 2,
+   "ahora": "2026-12-05T09:00:00+00:00",
+   "disparo": "gmail:dir-2",
+   "correo": [
+    {
+     "llega": "2026-12-05T08:40:00+00:00",
+     "linea": "YA: dir campus sube la cuota de estudiante a 54,90 € desde el 1 de enero [hilo:dir-2]",
+     "hilos": {
+      "dir-2": {
+       "de": "DiR <noticies@dir.example>",
+       "asunto": "Actualització de quotes 2027",
+       "mensaje": "m-dir2",
+       "fecha": "2026-12-05T08:35:00Z",
+       "cuenta": "google",
+       "cuenta_email": "marta@example.com"
+      }
+     }
+    }
+   ],
+   "lazos": [
+    {
+     "tipo": "correo",
+     "clave": "google:dir-1:m-dir",
+     "titulo": "Sin respuesta: Consulta cuota estudiante",
+     "detalle": "Para DiR Campus <campus@dir.example> · enviado 21/11 12:04 · cuenta google",
+     "vence_en": "2026-11-24T11:04:00+00:00",
+     "creado": "2026-11-21T11:30:00+00:00",
+     "contexto": {
+      "cuenta": "google",
+      "hilo": "dir-1",
+      "mensaje": "m-dir",
+      "para": "DiR Campus <campus@dir.example>",
+      "asunto": "Consulta cuota estudiante",
+      "enviado": "2026-11-21T11:04:00+00:00",
+      "plazo_confirmado": false
+     }
+    }
+   ],
+   "calendario": [],
+   "todoist": [],
+   "frentes_md": "",
+   "respuesta_modelo": {
+    "hallazgos": [
+     {
+      "tipo": "sin_respuesta",
+      "titulo": "dir campus no te contestó lo de la cuota (21 nov) y ahora la suben a 54,90 € en enero",
+      "por_que": "el 21 de noviembre preguntaste por la cuota de estudiante y no hay respuesta; la subida de enero cambia la urgencia.",
+      "accion": "llámales antes de fin de mes; el teléfono sale en su web.",
+      "evidencia_ids": [
+       "{{lazo:google:dir-1:m-dir}}",
+       "{{gmail:dir-2}}"
+      ],
+      "urgencia": "normal",
+      "cuando": null
+     }
+    ]
+   },
+   "esperado": {
+    "tipo": "sin_respuesta",
+    "evidencias": [
+     "lazo:google:dir-1:m-dir",
+     "gmail:dir-2"
+    ],
+    "url_externa": "https://mail.google.com/mail/u/marta@example.com/#inbox/dir-1",
+    "urgencia_disparo": "normal"
+   }
+  },
+  {
+   "nombre": "entrega-p3-voz-plazo-movido",
+   "patron": 3,
+   "ahora": "2026-12-02T17:00:00+00:00",
+   "disparo": "gmail:p3-2",
+   "eventos": [
+    {
+     "llega": "2026-11-25T09:00:00+00:00",
+     "clave": "gmail:p3-1",
+     "origen": "correo-importante",
+     "grupo": "agenda",
+     "urgencia": "normal",
+     "titulo": "entrega de la práctica 3 de procesamiento de voz el 3 dic a las 23:59",
+     "contexto": {
+      "gmail_hilo": "p3-1",
+      "cuenta": "upc",
+      "cuenta_email": "marta@uni.example",
+      "plazo": {
+       "vence": "2026-12-03T22:59:00+00:00",
+       "plazo_confirmado": true,
+       "texto": "el 3 dic a las 23:59",
+       "fuente": {
+        "fuente": "correo",
+        "id": "gmail:p3-1",
+        "ancla": "correo"
+       }
+      }
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@uni.example/#inbox/p3-1"
+    },
+    {
+     "llega": "2026-12-02T16:40:00+00:00",
+     "clave": "gmail:p3-2",
+     "origen": "correo-importante",
+     "grupo": "agenda",
+     "urgencia": "alta",
+     "titulo": "el profesor mueve la entrega de la práctica 3 de voz al 6 dic a las 23:59",
+     "contexto": {
+      "gmail_hilo": "p3-2",
+      "cuenta": "upc",
+      "cuenta_email": "marta@uni.example",
+      "plazo": {
+       "vence": "2026-12-06T22:59:00+00:00",
+       "plazo_confirmado": true,
+       "texto": "al 6 dic a las 23:59",
+       "fuente": {
+        "fuente": "correo",
+        "id": "gmail:p3-2",
+        "ancla": "correo"
+       }
+      }
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@uni.example/#inbox/p3-2"
+    }
+   ],
+   "correo": [],
+   "lazos": [],
+   "calendario": [],
+   "todoist": [
+    {
+     "id": "td-p3",
+     "tarea": "entregar práctica 3 de voz",
+     "vence": "2026-12-03"
+    }
+   ],
+   "frentes_md": "",
+   "respuesta_modelo": {
+    "hallazgos": [
+     {
+      "tipo": "plazo",
+      "titulo": "la práctica 3 de voz ya no vence el 3 dic sino el 6: mueve la tarea de todoist",
+      "por_que": "todoist sigue con el 3 dic, pero el profesor ha movido la entrega al 6 dic a las 23:59.",
+      "accion": "cambia la fecha de la tarea al 6 dic.",
+      "evidencia_ids": [
+       "{{td:td-p3}}",
+       "{{gmail:p3-2}}",
+       "{{gmail:p3-1}}"
+      ],
+      "urgencia": "normal",
+      "cuando": "2026-12-06"
+     }
+    ]
+   },
+   "esperado": {
+    "tipo": "plazo",
+    "evidencias": [
+     "td:td-p3",
+     "gmail:p3-2"
+    ]
+   }
+  },
+  {
+   "nombre": "pareja-repetida-en-enunciado",
+   "patron": 4,
+   "ahora": "2026-11-27T09:00:00+00:00",
+   "disparo": "",
+   "eventos": [
+    {
+     "llega": "2026-11-26T18:00:00+00:00",
+     "clave": "gmail:prop-enun",
+     "origen": "correo-importante",
+     "grupo": "correo",
+     "urgencia": "normal",
+     "titulo": "enunciado de la práctica 3 de prop: las parejas no pueden repetir de prácticas anteriores",
+     "contexto": {
+      "gmail_hilo": "prop-enun",
+      "cuenta": "upc",
+      "cuenta_email": "marta@uni.example"
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@uni.example/#inbox/prop-enun"
+    }
+   ],
+   "correo": [],
+   "lazos": [],
+   "calendario": [],
+   "todoist": [
+    {
+     "id": "td-pareja",
+     "tarea": "apuntar pareja práctica 3 de prop con compañero a en el racó",
+     "vence": "2026-11-28"
+    }
+   ],
+   "frentes_md": "## Universidad\n- PROP: práctica 2 entregada con compañero A (nota 8,1)\n- PROP: inscripción de parejas de la práctica 3 hasta el 28 nov",
+   "respuesta_modelo": {
+    "hallazgos": [
+     {
+      "tipo": "plazo",
+      "titulo": "vas a apuntarte a la práctica 3 de prop con compañero a, pero el enunciado no deja repetir pareja",
+      "por_que": "la práctica 2 la hiciste con compañero a y la inscripción cierra mañana.",
+      "accion": "busca otra pareja antes de apuntarte.",
+      "evidencia_ids": [
+       "{{td:td-pareja}}",
+       "{{gmail:prop-enun}}"
+      ],
+      "urgencia": "normal",
+      "cuando": "2026-11-28"
+     }
+    ]
+   },
+   "esperado": {
+    "tipo": "plazo",
+    "evidencias": [
+     "td:td-pareja",
+     "gmail:prop-enun"
+    ]
+   }
+  },
+  {
+   "nombre": "beca-sin-recordatorio",
+   "patron": 5,
+   "ahora": "2026-11-25T08:00:00+00:00",
+   "disparo": "",
+   "eventos": [
+    {
+     "llega": "2026-11-14T10:00:00+00:00",
+     "clave": "gmail:beca-1",
+     "origen": "correo-importante",
+     "grupo": "agenda",
+     "urgencia": "normal",
+     "titulo": "beca de colaboración del departamento: solicitud hasta el 26 nov a las 14:00",
+     "contexto": {
+      "gmail_hilo": "beca-1",
+      "cuenta": "upc",
+      "cuenta_email": "marta@uni.example",
+      "plazo": {
+       "vence": "2026-11-26T13:00:00+00:00",
+       "plazo_confirmado": true,
+       "texto": "hasta el 26 nov a las 14:00",
+       "fuente": {
+        "fuente": "correo",
+        "id": "gmail:beca-1",
+        "ancla": "correo"
+       }
+      }
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@uni.example/#inbox/beca-1"
+    }
+   ],
+   "correo": [],
+   "lazos": [],
+   "calendario": [],
+   "todoist": [],
+   "frentes_md": "",
+   "respuesta_modelo": {
+    "hallazgos": [
+     {
+      "tipo": "plazo",
+      "titulo": "la solicitud de la beca de colaboración cierra mañana a las 14:00 y no la tienes apuntada",
+      "por_que": "no está en el calendario ni en todoist y si no la mandas pierdes la convocatoria.",
+      "accion": "prepara la solicitud hoy.",
+      "evidencia_ids": [
+       "{{gmail:beca-1}}"
+      ],
+      "urgencia": "alta",
+      "cuando": "2026-11-26T14:00"
+     }
+    ]
+   },
+   "esperado": {
+    "tipo": "plazo",
+    "evidencias": [
+     "gmail:beca-1"
+    ]
+   }
+  },
+  {
+   "nombre": "baja-suscripcion-sin-confirmar",
+   "patron": 6,
+   "ahora": "2026-11-28T10:00:00+00:00",
+   "disparo": "gmail:mm-2",
+   "eventos": [],
+   "correo": [
+    {
+     "llega": "2026-11-28T09:40:00+00:00",
+     "linea": "YA: mediamarkt te cobrará 9,99 € el 1 de diciembre por la renovación de tu suscripción [hilo:mm-2]",
+     "hilos": {
+      "mm-2": {
+       "de": "MediaMarkt <club@mediamarkt.example>",
+       "asunto": "Tu suscripción se renueva",
+       "mensaje": "m-mm2",
+       "fecha": "2026-11-28T09:35:00Z",
+       "cuenta": "google",
+       "cuenta_email": "marta@example.com"
+      }
+     }
+    }
+   ],
+   "lazos": [
+    {
+     "tipo": "correo",
+     "clave": "google:mm-1:m-mm1",
+     "titulo": "Sin respuesta: Baja de la suscripción",
+     "detalle": "Para Atención al cliente <clientes@mediamarkt.example> · cuenta google",
+     "vence_en": null,
+     "creado": "2026-11-20T09:30:00+00:00",
+     "contexto": {
+      "cuenta": "google",
+      "hilo": "mm-1",
+      "mensaje": "m-mm1",
+      "para": "Atención al cliente <clientes@mediamarkt.example>",
+      "asunto": "Baja de la suscripción",
+      "enviado": "2026-11-20T09:00:00+00:00",
+      "plazo_confirmado": false
+     }
+    }
+   ],
+   "calendario": [],
+   "todoist": [],
+   "frentes_md": "",
+   "respuesta_modelo": {
+    "hallazgos": [
+     {
+      "tipo": "sin_respuesta",
+      "titulo": "pediste la baja a mediamarkt el 20 nov, nadie la confirmó y el 1 dic te cobran 9,99 €",
+      "por_que": "la baja sigue sin respuesta y la renovación ya tiene fecha de cobro.",
+      "accion": "reclama la baja por su formulario antes del 1 dic.",
+      "evidencia_ids": [
+       "{{lazo:google:mm-1:m-mm1}}",
+       "{{gmail:mm-2}}"
+      ],
+      "urgencia": "alta",
+      "cuando": null
+     }
+    ]
+   },
+   "esperado": {
+    "tipo": "sin_respuesta",
+    "evidencias": [
+     "lazo:google:mm-1:m-mm1",
+     "gmail:mm-2"
+    ],
+    "url_externa": "https://mail.google.com/mail/u/marta@example.com/#inbox/mm-1"
+   }
+  },
+  {
+   "nombre": "kyc-banco-repetido",
+   "patron": 7,
+   "ahora": "2026-12-03T09:00:00+00:00",
+   "disparo": "",
+   "eventos": [
+    {
+     "llega": "2026-11-26T09:00:00+00:00",
+     "clave": "gmail:kyc-1",
+     "origen": "correo-importante",
+     "grupo": "correo",
+     "urgencia": "normal",
+     "titulo": "el banco pide verificar tu identidad (kyc) antes del 10 dic o limitará la cuenta",
+     "contexto": {
+      "gmail_hilo": "kyc-1",
+      "cuenta": "google",
+      "cuenta_email": "marta@example.com"
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@example.com/#inbox/kyc-1"
+    },
+    {
+     "llega": "2026-12-02T09:00:00+00:00",
+     "clave": "gmail:kyc-1",
+     "origen": "correo-importante",
+     "grupo": "correo",
+     "urgencia": "normal",
+     "titulo": "el banco pide verificar tu identidad (kyc) antes del 10 dic o limitará la cuenta",
+     "contexto": {
+      "gmail_hilo": "kyc-1",
+      "cuenta": "google",
+      "cuenta_email": "marta@example.com"
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@example.com/#inbox/kyc-1"
+    }
+   ],
+   "correo": [],
+   "lazos": [
+    {
+     "tipo": "correo",
+     "clave": "google:kyc-0:m-kyc0",
+     "titulo": "Sin respuesta: Documentación de verificación",
+     "detalle": "Para Banco Ejemplo <verificacion@banco.example> · cuenta google",
+     "vence_en": null,
+     "creado": "2026-11-27T10:30:00+00:00",
+     "contexto": {
+      "cuenta": "google",
+      "hilo": "kyc-0",
+      "mensaje": "m-kyc0",
+      "para": "Banco Ejemplo <verificacion@banco.example>",
+      "asunto": "Documentación de verificación",
+      "enviado": "2026-11-27T10:00:00+00:00",
+      "plazo_confirmado": false
+     }
+    }
+   ],
+   "calendario": [],
+   "todoist": [],
+   "frentes_md": "",
+   "respuesta_modelo": {
+    "hallazgos": [
+     {
+      "tipo": "sin_respuesta",
+      "titulo": "el banco te vuelve a pedir el kyc aunque mandaste los papeles el 27 nov",
+      "por_que": "es la segunda vez que lo piden y tu envío sigue sin respuesta; el 10 dic limitan la cuenta.",
+      "accion": "llama al banco y confirma que recibieron la documentación.",
+      "evidencia_ids": [
+       "{{lazo:google:kyc-0:m-kyc0}}",
+       "{{gmail:kyc-1}}"
+      ],
+      "urgencia": "normal",
+      "cuando": null
+     }
+    ]
+   },
+   "esperado": {
+    "tipo": "sin_respuesta",
+    "evidencias": [
+     "lazo:google:kyc-0:m-kyc0",
+     "gmail:kyc-1"
+    ],
+    "veces": {
+     "gmail:kyc-1": 2
+    }
+   }
+  },
+  {
+   "nombre": "certificado-idioma-hilo-fragmentado",
+   "patron": 8,
+   "ahora": "2026-11-30T10:00:00+00:00",
+   "disparo": "",
+   "eventos": [
+    {
+     "llega": "2026-11-24T09:00:00+00:00",
+     "clave": "gmail:cert-1",
+     "origen": "correo-importante",
+     "grupo": "correo",
+     "urgencia": "normal",
+     "titulo": "la secretaría pide el certificado de inglés b2 para el acuerdo de movilidad",
+     "contexto": {
+      "gmail_hilo": "cert-1",
+      "cuenta": "upc",
+      "cuenta_email": "marta@uni.example"
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@uni.example/#inbox/cert-1"
+    },
+    {
+     "llega": "2026-11-27T12:00:00+00:00",
+     "clave": "gmail:cert-2",
+     "origen": "correo-importante",
+     "grupo": "correo",
+     "urgencia": "normal",
+     "titulo": "el coordinador erasmus acepta el certificado de la escuela de idiomas si llega antes del 15 dic",
+     "contexto": {
+      "gmail_hilo": "cert-2",
+      "cuenta": "upc",
+      "cuenta_email": "marta@uni.example"
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@uni.example/#inbox/cert-2"
+    },
+    {
+     "llega": "2026-11-29T16:00:00+00:00",
+     "clave": "gmail:cert-3",
+     "origen": "correo-importante",
+     "grupo": "correo",
+     "urgencia": "normal",
+     "titulo": "la escuela de idiomas emite certificados en 10 días hábiles desde la solicitud",
+     "contexto": {
+      "gmail_hilo": "cert-3",
+      "cuenta": "google",
+      "cuenta_email": "marta@example.com"
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@example.com/#inbox/cert-3"
+    }
+   ],
+   "correo": [],
+   "lazos": [
+    {
+     "tipo": "correo",
+     "clave": "google:cert-0:m-cert0",
+     "titulo": "Sin respuesta: Solicitud de certificado de nivel",
+     "detalle": "Para Escuela de Idiomas <secretaria@idiomas.example> · cuenta google",
+     "vence_en": null,
+     "creado": "2026-11-25T08:30:00+00:00",
+     "contexto": {
+      "cuenta": "google",
+      "hilo": "cert-0",
+      "mensaje": "m-cert0",
+      "para": "Escuela de Idiomas <secretaria@idiomas.example>",
+      "asunto": "Solicitud de certificado de nivel",
+      "enviado": "2026-11-25T08:00:00+00:00",
+      "plazo_confirmado": false
+     }
+    }
+   ],
+   "calendario": [],
+   "todoist": [],
+   "frentes_md": "",
+   "respuesta_modelo": {
+    "hallazgos": [
+     {
+      "tipo": "sin_respuesta",
+      "titulo": "la escuela de idiomas no ha contestado tu solicitud del certificado y tarda 10 días hábiles: el 15 dic vas justo",
+      "por_que": "tres hilos distintos hablan del mismo certificado y la solicitud del 25 nov sigue sin respuesta.",
+      "accion": "llama a la escuela para confirmar que la solicitud está en marcha.",
+      "evidencia_ids": [
+       "{{lazo:google:cert-0:m-cert0}}",
+       "{{gmail:cert-3}}",
+       "{{gmail:cert-2}}",
+       "{{gmail:cert-1}}"
+      ],
+      "urgencia": "alta",
+      "cuando": null
+     }
+    ]
+   },
+   "esperado": {
+    "tipo": "sin_respuesta",
+    "evidencias": [
+     "lazo:google:cert-0:m-cert0",
+     "gmail:cert-2",
+     "gmail:cert-3"
+    ]
+   }
+  },
+  {
+   "nombre": "prueba-pro-pasa-a-pago-7d",
+   "patron": 9,
+   "ahora": "2026-11-26T09:00:00+00:00",
+   "disparo": "",
+   "eventos": [
+    {
+     "llega": "2026-11-26T08:30:00+00:00",
+     "clave": "gmail:pro-1",
+     "origen": "correo-importante",
+     "grupo": "agenda",
+     "urgencia": "normal",
+     "titulo": "tu prueba gratuita de la herramienta pro acaba el 3 dic: después se cobran 20 € al mes",
+     "contexto": {
+      "gmail_hilo": "pro-1",
+      "cuenta": "google",
+      "cuenta_email": "marta@example.com",
+      "plazo": {
+       "vence": "2026-12-02T23:00:00+00:00",
+       "plazo_confirmado": true,
+       "texto": "acaba el 3 dic",
+       "fuente": {
+        "fuente": "correo",
+        "id": "gmail:pro-1",
+        "ancla": "correo"
+       }
+      }
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@example.com/#inbox/pro-1"
+    }
+   ],
+   "correo": [],
+   "lazos": [],
+   "calendario": [],
+   "todoist": [],
+   "frentes_md": "",
+   "respuesta_modelo": {
+    "hallazgos": [
+     {
+      "tipo": "plazo",
+      "titulo": "la prueba pro pasa a pago el 3 dic",
+      "por_que": "se cobran 20 € al mes.",
+      "accion": "cancélala si no la usas.",
+      "evidencia_ids": [
+       "{{gmail:pro-1}}"
+      ],
+      "urgencia": "normal",
+      "cuando": null
+     }
+    ]
+   },
+   "esperado": {
+    "hallazgos": 0,
+    "rechazo": "48 h"
+   }
+  },
+  {
+   "nombre": "hosting-limites-75",
+   "patron": 10,
+   "ahora": "2026-12-01T12:00:00+00:00",
+   "disparo": "",
+   "eventos": [
+    {
+     "llega": "2026-11-27T10:00:00+00:00",
+     "clave": "gmail:host-disco",
+     "origen": "correo-importante",
+     "grupo": "correo",
+     "urgencia": "baja",
+     "titulo": "el proveedor de alojamiento avisa: almacenamiento al 75 %",
+     "contexto": {
+      "gmail_hilo": "host-disco",
+      "cuenta": "google",
+      "cuenta_email": "marta@example.com"
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@example.com/#inbox/host-disco"
+    },
+    {
+     "llega": "2026-11-29T10:00:00+00:00",
+     "clave": "gmail:host-red",
+     "origen": "correo-importante",
+     "grupo": "correo",
+     "urgencia": "baja",
+     "titulo": "tu web ha consumido el 75 % de la transferencia mensual",
+     "contexto": {
+      "gmail_hilo": "host-red",
+      "cuenta": "google",
+      "cuenta_email": "marta@example.com"
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@example.com/#inbox/host-red"
+    },
+    {
+     "llega": "2026-11-30T10:00:00+00:00",
+     "clave": "gmail:host-red",
+     "origen": "correo-importante",
+     "grupo": "correo",
+     "urgencia": "baja",
+     "titulo": "tu web ha consumido el 75 % de la transferencia mensual",
+     "contexto": {
+      "gmail_hilo": "host-red",
+      "cuenta": "google",
+      "cuenta_email": "marta@example.com"
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@example.com/#inbox/host-red"
+    }
+   ],
+   "correo": [],
+   "lazos": [],
+   "calendario": [],
+   "todoist": [],
+   "frentes_md": "",
+   "respuesta_modelo": {
+    "hallazgos": []
+   },
+   "esperado": {
+    "hallazgos": 0,
+    "veces": {
+     "gmail:host-red": 2
+    }
+   }
+  },
+  {
+   "nombre": "creditos-caducan-en-30-dias",
+   "patron": 11,
+   "ahora": "2026-12-04T10:00:00+00:00",
+   "disparo": "",
+   "eventos": [
+    {
+     "llega": "2026-12-04T09:00:00+00:00",
+     "clave": "gmail:cred-1",
+     "origen": "correo-importante",
+     "grupo": "correo",
+     "urgencia": "normal",
+     "titulo": "tienes 300 $ de créditos de la nube que caducan el 3 ene",
+     "contexto": {
+      "gmail_hilo": "cred-1",
+      "cuenta": "google",
+      "cuenta_email": "marta@example.com",
+      "plazo": {
+       "vence": "2027-01-03T22:59:00+00:00",
+       "plazo_confirmado": true,
+       "texto": "caducan el 3 ene",
+       "fuente": {
+        "fuente": "correo",
+        "id": "gmail:cred-1",
+        "ancla": "correo"
+       }
+      }
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@example.com/#inbox/cred-1"
+    }
+   ],
+   "correo": [],
+   "lazos": [],
+   "calendario": [],
+   "todoist": [],
+   "frentes_md": "",
+   "respuesta_modelo": {
+    "hallazgos": []
+   },
+   "esperado": {
+    "hallazgos": 0
+   }
+  },
+  {
+   "nombre": "telemetria-de-la-caja",
+   "patron": 12,
+   "ahora": "2026-12-05T10:00:00+00:00",
+   "disparo": "",
+   "eventos": [
+    {
+     "llega": "2026-12-05T03:00:00+00:00",
+     "clave": "caja:limpieza-semanal",
+     "origen": "secre-aviso",
+     "grupo": "correo",
+     "urgencia": "baja",
+     "titulo": "limpieza semanal hecha: 12 gb liberados",
+     "contexto": {
+      "telemetria": true
+     }
+    },
+    {
+     "llega": "2026-12-05T04:00:00+00:00",
+     "clave": "caja:memguard",
+     "origen": "secre-aviso",
+     "grupo": "agenda",
+     "urgencia": "baja",
+     "titulo": "memguard paró un proceso de 9 gb y la caja sigue bien",
+     "contexto": {
+      "telemetria": true
+     }
+    },
+    {
+     "llega": "2026-12-04T17:00:00+00:00",
+     "clave": "gmail:tfg-1",
+     "origen": "correo-importante",
+     "grupo": "correo",
+     "urgencia": "normal",
+     "titulo": "tu tutor del tfg propone reunión el martes por la tarde",
+     "contexto": {
+      "gmail_hilo": "tfg-1",
+      "cuenta": "upc",
+      "cuenta_email": "marta@uni.example"
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@uni.example/#inbox/tfg-1"
+    }
+   ],
+   "correo": [],
+   "lazos": [],
+   "calendario": [],
+   "todoist": [],
+   "frentes_md": "",
+   "respuesta_modelo": {
+    "hallazgos": [
+     {
+      "tipo": "plazo",
+      "titulo": "la limpieza semanal liberó 12 gb",
+      "por_que": "rutina de la caja.",
+      "accion": "nada.",
+      "evidencia_ids": [
+       "{{caja:limpieza-semanal}}"
+      ],
+      "urgencia": "normal",
+      "cuando": null
+     }
+    ]
+   },
+   "esperado": {
+    "hallazgos": 0,
+    "excluidas": [
+     "caja:limpieza-semanal",
+     "caja:memguard"
+    ],
+    "rechazo": "no está en el paquete"
+   }
+  },
+  {
+   "nombre": "avisos-de-muestra-y-prueba",
+   "patron": 13,
+   "ahora": "2026-12-05T10:00:00+00:00",
+   "disparo": "",
+   "eventos": [
+    {
+     "llega": "2026-12-04T09:00:00+00:00",
+     "clave": "muestra:correo:hilo-demo",
+     "origen": "correo-importante",
+     "grupo": "correo",
+     "urgencia": "alta",
+     "titulo": "Persona Ejemplo te pide la memoria hoy",
+     "contexto": {}
+    },
+    {
+     "llega": "2026-12-04T09:05:00+00:00",
+     "clave": "prueba:pagina-aviso",
+     "origen": "prueba",
+     "grupo": "correo",
+     "urgencia": "baja",
+     "titulo": "Prueba: toca para abrir la página",
+     "contexto": {}
+    },
+    {
+     "llega": "2026-12-04T12:00:00+00:00",
+     "clave": "gmail:padron-1",
+     "origen": "correo-importante",
+     "grupo": "correo",
+     "urgencia": "normal",
+     "titulo": "el ayuntamiento confirma tu cita del padrón el 12 dic",
+     "contexto": {
+      "gmail_hilo": "padron-1",
+      "cuenta": "google",
+      "cuenta_email": "marta@example.com"
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@example.com/#inbox/padron-1"
+    }
+   ],
+   "correo": [],
+   "lazos": [],
+   "calendario": [],
+   "todoist": [],
+   "frentes_md": "",
+   "respuesta_modelo": {
+    "hallazgos": [
+     {
+      "tipo": "solape",
+      "titulo": "la memoria choca con la cita del padrón",
+      "por_que": "dos cosas el mismo día.",
+      "accion": "decide.",
+      "evidencia_ids": [
+       "{{muestra:correo:hilo-demo}}",
+       "{{gmail:padron-1}}"
+      ],
+      "urgencia": "normal",
+      "cuando": null
+     }
+    ]
+   },
+   "esperado": {
+    "hallazgos": 0,
+    "excluidas": [
+     "muestra:correo:hilo-demo",
+     "prueba:pagina-aviso"
+    ],
+    "rechazo": "no está en el paquete"
+   }
+  },
+  {
+   "nombre": "tarea-vencida-cronica",
+   "patron": 14,
+   "ahora": "2026-12-05T10:00:00+00:00",
+   "disparo": "",
+   "eventos": [],
+   "correo": [],
+   "lazos": [],
+   "calendario": [],
+   "todoist": [
+    {
+     "id": "td-dni",
+     "tarea": "renovar el dni",
+     "vence": "2026-11-14"
+    }
+   ],
+   "frentes_md": "",
+   "respuesta_modelo": {
+    "hallazgos": [
+     {
+      "tipo": "plazo",
+      "titulo": "la renovación del dni está vencida",
+      "por_que": "lleva semanas vencida.",
+      "accion": "pide cita.",
+      "evidencia_ids": [
+       "{{td:td-dni}}"
+      ],
+      "urgencia": "alta",
+      "cuando": null
+     }
+    ]
+   },
+   "esperado": {
+    "hallazgos": 0,
+    "rechazo": "48 h"
+   }
+  },
+  {
+   "nombre": "disparo-sin-cambios",
+   "patron": 15,
+   "ahora": "2026-12-03T18:00:00+00:00",
+   "disparo": "gmail:gim-1",
+   "eventos": [
+    {
+     "llega": "2026-12-01T09:00:00+00:00",
+     "clave": "gmail:fct-1",
+     "origen": "correo-importante",
+     "grupo": "agenda",
+     "urgencia": "normal",
+     "titulo": "la empresa de prácticas pide el convenio firmado antes del 12 dic",
+     "contexto": {
+      "gmail_hilo": "fct-1",
+      "cuenta": "upc",
+      "cuenta_email": "marta@uni.example",
+      "plazo": {
+       "vence": "2026-12-12T22:59:00+00:00",
+       "plazo_confirmado": true,
+       "texto": "antes del 12 dic",
+       "fuente": {
+        "fuente": "correo",
+        "id": "gmail:fct-1",
+        "ancla": "correo"
+       }
+      }
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@uni.example/#inbox/fct-1"
+    },
+    {
+     "llega": "2026-12-03T17:50:00+00:00",
+     "clave": "gmail:gim-1",
+     "origen": "correo-importante",
+     "grupo": "correo",
+     "urgencia": "normal",
+     "titulo": "el gimnasio sube la cuota 5 € al mes desde enero",
+     "contexto": {
+      "gmail_hilo": "gim-1",
+      "cuenta": "google",
+      "cuenta_email": "marta@example.com"
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@example.com/#inbox/gim-1"
+    }
+   ],
+   "correo": [],
+   "lazos": [],
+   "calendario": [],
+   "todoist": [],
+   "frentes_md": "",
+   "respuesta_modelo": {
+    "hallazgos": []
+   },
+   "esperado": {
+    "hallazgos": 0,
+    "sin_cambios": true,
+    "repetir_tras_min": 30
+   }
+  },
+  {
+   "nombre": "seguro-portatil-sin-baja",
+   "patron": 16,
+   "ahora": "2026-11-29T09:00:00+00:00",
+   "disparo": "gmail:seg-2",
+   "eventos": [
+    {
+     "llega": "2026-11-29T08:30:00+00:00",
+     "clave": "gmail:seg-2",
+     "origen": "correo-importante",
+     "grupo": "correo",
+     "urgencia": "alta",
+     "titulo": "factura del seguro del portátil: te cargan 14,95 € el 30 nov",
+     "contexto": {
+      "gmail_hilo": "seg-2",
+      "cuenta": "google",
+      "cuenta_email": "marta@example.com",
+      "plazo": {
+       "vence": "2026-11-30T08:00:00+00:00",
+       "plazo_confirmado": true,
+       "texto": "el 30 nov",
+       "fuente": {
+        "fuente": "correo",
+        "id": "gmail:seg-2",
+        "ancla": "correo"
+       }
+      }
+     },
+     "url_externa": "https://mail.google.com/mail/u/marta@example.com/#inbox/seg-2"
+    }
+   ],
+   "correo": [],
+   "lazos": [
+    {
+     "tipo": "correo",
+     "clave": "google:seg-1:m-seg1",
+     "titulo": "Sin respuesta: Baja del seguro del portátil",
+     "detalle": "Para Seguros Ejemplo <bajas@seguros.example> · cuenta google",
+     "vence_en": null,
+     "creado": "2026-11-18T11:30:00+00:00",
+     "contexto": {
+      "cuenta": "google",
+      "hilo": "seg-1",
+      "mensaje": "m-seg1",
+      "para": "Seguros Ejemplo <bajas@seguros.example>",
+      "asunto": "Baja del seguro del portátil",
+      "enviado": "2026-11-18T11:00:00+00:00",
+      "plazo_confirmado": false
+     }
+    }
+   ],
+   "calendario": [],
+   "todoist": [],
+   "frentes_md": "",
+   "respuesta_modelo": {
+    "hallazgos": [
+     {
+      "tipo": "sin_respuesta",
+      "titulo": "pediste la baja del seguro del portátil el 18 nov, nadie la confirmó y mañana te cargan 14,95 €",
+      "por_que": "la baja sigue sin respuesta y la factura ya tiene fecha de cargo.",
+      "accion": "llama a la aseguradora hoy y pide el justificante de la baja.",
+      "evidencia_ids": [
+       "{{lazo:google:seg-1:m-seg1}}",
+       "{{gmail:seg-2}}"
+      ],
+      "urgencia": "alta",
+      "cuando": "2026-11-30"
+     }
+    ]
+   },
+   "esperado": {
+    "tipo": "sin_respuesta",
+    "evidencias": [
+     "lazo:google:seg-1:m-seg1",
+     "gmail:seg-2"
+    ],
+    "url_externa": "https://mail.google.com/mail/u/marta@example.com/#inbox/seg-1"
+   }
+  }
+ ]
+}

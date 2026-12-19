@@ -1,0 +1,18 @@
+{
+  "chat-app": {
+    "description": "Chat de la app La secre (lo mete el plugin)",
+    "events": [],
+    "secret": "@SECRETO_CHAT_APP@",
+    "prompt": "chat-app {seq}",
+    "skills": [],
+    "deliver": "log"
+  },
+  "compartido": {
+    "description": "Compartir desde el iPhone (lo mete el plugin)",
+    "events": [],
+    "secret": "@SECRETO_COMPARTIDO@",
+    "prompt": "compartido {id}",
+    "skills": [],
+    "deliver": "log"
+  }
+}

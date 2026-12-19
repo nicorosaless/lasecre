@@ -1,0 +1,22 @@
+# El enlace de la app (secre-enlace-t3): emparejamiento, chat por SSE y web
+# de bienvenida, en 127.0.0.1:@PUERTO_ENLACE@ (tailscale serve lo publica).
+[Unit]
+Description=La secre: enlace de la app (@PERFIL@)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=@PYTHON@ @REPO@/scripts/secre-enlace-t3
+WorkingDirectory=@REPO@
+Environment="PYTHONPATH=@REPO@"
+Environment="SECRE_PERFIL=@PERFIL@"
+Environment="SECRE_HERMES=@HERMES_VENV@"
+Environment="SECRE_PUERTO_ENLACE=@PUERTO_ENLACE@"
+Environment="SECRETARIA_RAIZ_ESTADO=@ESTADO@"
+Environment="TZ=@ZONA@"
+Restart=always
+RestartSec=3
+MemoryMax=256M
+
+[Install]
+WantedBy=default.target

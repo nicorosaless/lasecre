@@ -1,0 +1,10 @@
+# Cada noche a las 04:45 y al encender si la de anoche se perdió (Persistent).
+[Unit]
+Description=La secre: consolidar la memoria cada noche (@PERFIL@)
+
+[Timer]
+OnCalendar=*-*-* 04:45
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,38 @@
+{
+  "nota": "Cuatro correos de fallo de GitHub Actions del mismo workflow en 45 minutos, como los del 18 de noviembre de 2026. Anonimizados: organización, proyecto, hashes, números de ejecución e hilos son inventados. `linea` es lo que escribe el modelo del cron de correo para cada uno (config/cron/correo-importante.md). Horas de Madrid.",
+  "dia": "2026-11-18",
+  "correos": [
+    {
+      "hora": "18:02",
+      "hilo": "hilo-demo-0001",
+      "de": "GitHub <notifications@github.com>",
+      "asunto": "[org-demo/proyecto-demo] Run failed: CI - main (3f9a2c1)",
+      "vista": "CI: Some jobs were not successful. test-api: pytest failed. View workflow run #4127",
+      "linea": "YA TÉCNICO: proyecto-demo: falla «CI / test» en main (ejecución #4127, commit 3f9a2c1, 18:02)"
+    },
+    {
+      "hora": "18:16",
+      "hilo": "hilo-demo-0002",
+      "de": "GitHub <notifications@github.com>",
+      "asunto": "[org-demo/proyecto-demo] Run failed: CI - main (b04e7d9)",
+      "vista": "CI: Some jobs were not successful. test-api: pytest failed. View workflow run #4128",
+      "linea": "YA TÉCNICO: proyecto-demo: falla «CI / test» en main (ejecución #4128, commit b04e7d9, 18:16)"
+    },
+    {
+      "hora": "18:31",
+      "hilo": "hilo-demo-0003",
+      "de": "GitHub <notifications@github.com>",
+      "asunto": "[org-demo/proyecto-demo] Run failed: CI - main (c5d11a0)",
+      "vista": "CI: Some jobs were not successful. test-api: pytest failed. View workflow run #4130",
+      "linea": "YA TÉCNICO: proyecto-demo: falla «CI / test» en main (ejecución #4130, commit c5d11a0, 18:31)"
+    },
+    {
+      "hora": "18:47",
+      "hilo": "hilo-demo-0004",
+      "de": "GitHub <notifications@github.com>",
+      "asunto": "[org-demo/proyecto-demo] Run failed: CI - main (77be01d)",
+      "vista": "CI: Some jobs were not successful. test-api: pytest failed. View workflow run #4131",
+      "linea": "YA TÉCNICO: proyecto-demo: falla «CI / test» en main (ejecución #4131, commit 77be01d, 18:47)"
+    }
+  ]
+}

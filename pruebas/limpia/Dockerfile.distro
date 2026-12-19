@@ -1,0 +1,29 @@
+# Una máquina limpia de cualquier distro con systemd de verdad, para el escáner
+# (pruebas/limpia/escaner.sh). Lo que trae un servidor recién instalado más
+# systemd, git y curl, y nada más: ni uv, ni Hermes, ni lasecre, ni nada del autor.
+#   docker build --build-arg BASE=debian:12 -f Dockerfile.distro .
+ARG BASE=ubuntu:24.04
+FROM ${BASE}
+LABEL lasecre-limpia=1
+ENV DEBIAN_FRONTEND=noninteractive
+RUN set -e; \
+    if command -v apt-get >/dev/null; then \
+      apt-get update; \
+      apt-get install -y --no-install-recommends systemd systemd-sysv dbus dbus-user-session libpam-systemd \
+        git curl ca-certificates tzdata python3 openssl openssh-client tar procps; \
+      rm -rf /var/lib/apt/lists/*; \
+    elif command -v dnf >/dev/null; then \
+      dnf -y install --setopt=install_weak_deps=False systemd git-core curl ca-certificates tzdata python3 \
+        openssl openssh-clients tar procps-ng util-linux shadow-utils findutils; \
+      dnf clean all; \
+      # Fedora deja /etc/shadow en 000 y confía en las capacidades de root; en un contenedor
+      # el PAM de user@.service no las tiene y el systemd del usuario no arranca. 0400 basta.
+      chmod 0400 /etc/shadow; \
+    else \
+      echo "Dockerfile.distro: sin apt ni dnf" >&2; exit 1; \
+    fi; \
+    useradd -m -s /bin/bash marta; \
+    for u in systemd-resolved systemd-networkd systemd-timesyncd getty@tty1 console-getty \
+             systemd-homed systemd-userdbd; do systemctl mask "$u.service" 2>/dev/null || true; done
+STOPSIGNAL SIGRTMIN+3
+CMD ["/bin/bash", "-c", "mount -o remount,rw /sys/fs/cgroup && exec /sbin/init"]

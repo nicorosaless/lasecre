@@ -1,0 +1,190 @@
+# Lo que sale al repo público `lasecre` (docs/lasecre/plan-nucleo.md §1 y §5).
+#
+# Lista blanca: un fichero versionado sale solo si casa con una línea sin `!`.
+# Una línea con `!` lo deja en la instancia privada (la del autor). Gana la última
+# línea que case, como en .gitignore. `*` no cruza `/`; `**` sí.
+#
+# Cada decisión del autor va en su bloque, con la fecha y de dónde sale, para
+# poder deshacerla sola.
+
+# --- Núcleo ----------------------------------------------------------------
+lasecre/**
+plugin/lasecre/**
+# La UPC, como conexión del marketplace (plan-nucleo §3).
+modulos/lasecre_upc/**
+movil/**
+config/nucleo/**
+config/lasecre/**
+packs/**
+pruebas/e2e/**
+pruebas/limpia/**
+pruebas/ota-local/**
+tests/**
+pyproject.toml
+.gitignore
+scripts/instalar.sh
+scripts/secre-enlace-t3
+scripts/secre-cdp.mjs
+scripts/secre-conexiones
+scripts/secre-avisos-emparejar
+scripts/lasecre-exportar
+scripts/lasecre-renombrar.py
+scripts/lasecre-publicar
+scripts/lasecre-publicar-ota
+
+# --- Lo de fondo del núcleo (jueves 17 de diciembre de 2026, informe v1 punto 4) -
+# Ya salen por `lasecre/**`, `config/nucleo/**` y `tests/**`; van con nombre para
+# que nadie los deje en la instancia por error: sin ellos la Bandeja, los Plazos y
+# «Esta semana» de una instalación nueva se quedan vacíos.
+lasecre/lector.py
+lasecre/noche.py
+lasecre/modelo_fondo.py
+lasecre/unidades_nucleo.py
+config/nucleo/systemd/lasecre-lector.service.in
+config/nucleo/systemd/lasecre-lector.timer.in
+config/nucleo/systemd/lasecre-noche.service.in
+config/nucleo/systemd/lasecre-noche.timer.in
+tests/test_lector.py
+tests/test_noche.py
+tests/test_unidades_nucleo.py
+
+# --- Telegram (grill del martes 15 de diciembre de 2026, plan-nucleo §6.1) -
+# El canal queda en el núcleo y se apaga sin TELEGRAM_BOT_TOKEN
+# (`CHAT_APP_SIN_TELEGRAM`). El bot de la instancia privada, su configuración y sus pruebas
+# de punta a punta se quedan en la instancia.
+!scripts/secre-e2e-telegram.py
+!scripts/vivo/**
+!config/profile-config.yaml
+!config/profile.env.template
+!config/profile-soul.md
+
+# --- WhatsApp y escritorio (martes 15 de diciembre de 2026, plan-nucleo §6.3)
+# Salen, apagados: una instancia nueva no los trae y `secre setup modulos`
+# no los activa sin `--acepto-riesgo` (aviso en `modulo.RIESGO_*`).
+scripts/install-whatsapp.sh
+scripts/secre-whatsapp-vincular
+scripts/secre-whatsapp-nuevo.py
+scripts/secre-whatsapp-umbral.py
+scripts/verify-xorg-cua.sh
+scripts/xorg-virtual-display-root.sh
+
+# --- T3 Code (martes 15 de diciembre de 2026, plan-nucleo §6.2) -------------
+# Privado en la instancia del autor en la primera versión: depende de su caja.
+# Es el módulo modulos/lasecre_t3: el núcleo no lo importa (lo descubre el
+# registro), así que sin él sus herramientas y su sección del SOUL no existen.
+!modulos/lasecre_t3/**
+!tests/test_*t3*.py
+!tests/test_hilos*.py
+!tests/test_mapa_proyectos.py
+!tests/test_panorama*.py
+!tests/fixtures/t3-*
+!tests/fixtures/t3-caches/**
+
+# --- Tests de lo privado (plan-nucleo §4) -------------------------------------
+# Prueban cosas que se quedan en la instancia: la voz, los bancos de pruebas y
+# los evals, la configuración, los instaladores y los scripts propios de la
+# caja, y T3.
+!tests/test_voz_*.py
+!tests/test_stt_*.py
+!tests/test_parakeet_*.py
+!tests/test_nano_*.py
+!tests/test_secrebench*.py
+!tests/test_bench_*.py
+!tests/test_benchmark*.py
+!tests/test_minibench.py
+!tests/test_evals_*.py
+!tests/test_evalkit_*.py
+!tests/test_admision_evals.py
+!tests/test_almas_estilo.py
+!tests/test_cata_*.py
+!tests/test_juez_cata.py
+!tests/test_plantillas_estilo.py
+!tests/test_repaso_evals.py
+!tests/test_rl_*.py
+!tests/test_correr_eval_*.py
+!tests/test_cierre_deterministas.py
+!tests/test_config_perfil.py
+!tests/test_install_profile.py
+!tests/test_install_global.py
+!tests/test_despliegue.py
+!tests/test_soul_identidad.py
+!tests/test_fichas_correo.py
+!tests/test_estilo_telegram.py
+!tests/test_modelo_limites.py
+!tests/test_salud_secre.py
+!tests/test_testflight_timer.py
+!tests/test_perfil_copia.py
+!tests/test_cron_sincronizar.py
+!tests/test_frentes_script.py
+!tests/test_repaso_script.py
+!tests/test_lazos_script.py
+!tests/test_sueno.py
+!tests/test_casos_lab.py
+!tests/test_casos_tarjetas.py
+!tests/test_correo_nuevo.py
+!tests/test_lanzar_hilo.py
+!tests/test_plugin_lanzamiento.py
+!tests/test_servicio_diferido.py
+!tests/test_almacen_diferidos.py
+!tests/test_router.py
+!tests/test_preferencias.py
+!tests/fixtures/voz_*/**
+!tests/test_cuotas.py
+!tests/test_uso_semanal.py
+!tests/test_antigravity.py
+!tests/test_casos_recuperacion.py
+
+# --- Módulos del autor (jueves 17 de diciembre de 2026, plan-nucleo §8) ------
+# Su seguro, sus cuentas de modelos y su respaldo, sus avisos de jobs y la salud
+# de su caja (con sudo). El núcleo y el plugin los importan dentro de un
+# `try/except ImportError`: sin ellos, /cuotas, el apunte
+# de jobs y la revisión de la caja simplemente no existen.
+!lasecre/antigravity.py
+!lasecre/cuotas.py
+!lasecre/uso_semanal.py
+!lasecre/salud.py
+!lasecre/feedback_trabajo.py
+!tests/test_salud.py
+!tests/test_feedback_trabajo.py
+!tests/fixtures/cuotas/**
+# Tests de lo que se queda en la instancia y que el gate del árbol exportado no
+# puede correr: los casos, el laboratorio (`rl`, `evals`), el gate de CI y los
+# logs del proxy del autor, y sus descargas de música y vídeo.
+!tests/test_casos_lecciones.py
+!tests/test_casos_revision.py
+!tests/test_ci_gate.py
+!tests/test_cli_proxy_logs.py
+!tests/test_paridad_tokens.py
+!tests/test_ventana_local.py
+!tests/test_media.py
+
+# --- La UPC: el script de su vigilante va con su módulo (plan-nucleo §3) -----
+scripts/secre-vigilante-raco.py
+
+# --- El gate del árbol exportado (jueves 17 de diciembre de 2026, plan-nucleo §5)
+# Lo que el código público carga al correr: los módulos de `secre-cdp.mjs`, el
+# envío de APNs de `lasecre.apns`, el contrato de tools de `lasecre.contrato_modelo`
+# y el ejemplo de reglas que cita `lasecre.reglas_avisos`.
+scripts/naru-marcos.mjs
+scripts/naru-formulario.mjs
+scripts/secre-apns-enviar.py
+config/contrato-modelo/hermes-tools-nucleo.json
+config/avisos-reglas.ejemplo.toml
+# Tests de scripts, configuración y hooks que se quedan en la instancia.
+!tests/test_aviso_ligero.py
+!tests/test_bark_muestra.py
+!tests/test_eventos_bcn.py
+!tests/test_limpiar_eventos.py
+!tests/test_secre_aviso.py
+!tests/test_secre_evento.py
+!tests/test_sueno_local.py
+!tests/test_secre_core.py
+!tests/test_memoria_contexto.py
+
+# --- macOS (jueves 17 de diciembre de 2026, rama P-2612-v1-macos) ------------
+# La capa de servicios (systemd o launchd) y sus pruebas son del núcleo.
+# `lasecre/**` y `tests/**` ya las cubren; van al final para que ningún `!`
+# anterior las saque.
+lasecre/unidades.py
+tests/test_unidades.py
+tests/test_instalar_mac.py

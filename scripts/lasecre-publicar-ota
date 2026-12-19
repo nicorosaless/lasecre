@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Publica el JS de la app por EAS Update en un canal (docs/lasecre/plan-instalar.md §1).
+#
+#   scripts/lasecre-publicar-ota nightly|estable ["mensaje"]
+#
+# El proyecto es @equnovo/lasecre (movil/app.config.ts); LASECRE_EAS_PROYECTO lo cambia.
+#
+# Lo lanza el autor, con su cuenta de Expo (`npx eas-cli@27.11.0 login`). Nada de esto se configura
+# contra su cuenta desde un agente. En orden, y se para en el primer fallo:
+#
+#   1. el gate del frente: pytest del backend y, en movil, typecheck y tests;
+#   2. la huella nativa (`pnpm huella`): si no es la de la última build de TestFlight, el JS no
+#      llegaría a nadie, así que no publica y pide antes una build nueva;
+#   3. `eas whoami`: hay sesión de Expo;
+#   4. `eas update --channel <canal> --platform ios`.
+#
+# La huella depende de LASECRE_EAS_PROYECTO y del canal (forman parte de la config) y de lo nativo
+# que mac-build.sh copia de ios/Avisos: se compila para TestFlight y se publica con lo mismo. Cada
+# canal tiene su build en TestFlight (el autor, la de nightly; los amigos, la de estable).
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+MOVIL="$REPO/movil"
+EAS="${EAS_CLI:-eas-cli@27.11.0}"
+CANAL="${1:-}"
+MENSAJE="${2:-$(git -C "$REPO" log -1 --format='%h %s')}"
+
+falla() { printf '\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
+paso() { printf '\n\033[1m→ %s\033[0m\n' "$*"; }
+
+case "$CANAL" in nightly|estable) ;; *) falla "uso: scripts/lasecre-publicar-ota nightly|estable [\"mensaje\"]" ;; esac
+[ -z "$(git -C "$REPO" status --porcelain -- movil)" ] || falla "movil/ tiene cambios sin commitear: publica solo lo commiteado."
+# El canal entra en la huella: se publica con la config de las builds de ese canal.
+export LASECRE_CANAL_APP="$CANAL"
+
+paso "1. Gate del frente"
+(cd "$REPO" && .venv/bin/python -m pytest -q -o addopts="" -x -p no:cacheprovider) >/tmp/lasecre-publicar-ota-pytest.log 2>&1 \
+  || falla "pytest falla (mira /tmp/lasecre-publicar-ota-pytest.log)."
+(cd "$MOVIL" && pnpm -s typecheck && pnpm -s test >/tmp/lasecre-publicar-ota-movil.log 2>&1) \
+  || falla "movil: typecheck o tests fallan (mira /tmp/lasecre-publicar-ota-movil.log)."
+echo "  verde"
+
+paso "2. Huella nativa"
+if ! salida="$(cd "$MOVIL" && node scripts/huella-nativa.mjs)"; then
+  echo "  $salida"
+  falla "La parte nativa ha cambiado desde la última build de TestFlight de $CANAL: sube antes una build nueva (y luego: LASECRE_CANAL_APP=$CANAL pnpm huella --apuntar)."
+fi
+echo "  $salida"
+
+paso "3. Sesión de Expo"
+(cd "$MOVIL" && npx --yes "$EAS" whoami) || falla "No hay sesión de Expo: npx $EAS login"
+
+paso "4. Publicar en el canal $CANAL"
+# Lo nativo que la build copia de ios/Avisos (mac-build.sh) cuenta en la huella que calcula
+# `eas update`: se pone igual que en la build y se quita al acabar, pase lo que pase.
+puestos="$(cd "$MOVIL" && node scripts/huella-nativa.mjs --preparar)"
+trap quitar EXIT
+firma=()
+clave_ota=""
+quitar() {
+  [ -z "$puestos" ] || printf '%s\n' "$puestos" | xargs -r rm -f
+  [ -z "$clave_ota" ] || shred -u -z "$clave_ota" 2>/dev/null || rm -f "$clave_ota"
+}
+if [ -f "$MOVIL/certs/ota.pem" ]; then
+  # La app exige JS firmados: la privada sale de `pw` (base64) a /dev/shm, 0600, y se borra con shred.
+  [ -d /dev/shm ] || falla "no hay /dev/shm: no escribo la clave de firma en el disco"
+  clave_ota="$(mktemp /dev/shm/lasecre-ota-XXXXXX)"
+  chmod 600 "$clave_ota"
+  pw get "${LASECRE_OTA_CLAVE_PW:-lasecre-firma-ota}" --stdout | base64 -d >"$clave_ota" \
+    || falla "pw no me da la clave de firma de los JS (${LASECRE_OTA_CLAVE_PW:-lasecre-firma-ota})"
+  firma=(--private-key-path "$clave_ota")
+fi
+(cd "$MOVIL" && npx --yes "$EAS" update --channel "$CANAL" --platform ios --message "$MENSAJE" --non-interactive "${firma[@]}")
+echo
+echo "Publicado en $CANAL. Los iPhones con la misma huella lo bajan al abrir la app y lo instalan al salir de ella."

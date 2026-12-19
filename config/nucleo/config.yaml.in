@@ -1,0 +1,133 @@
+# Plantilla del config.yaml de una instancia nueva (contrato v1, §1 y §4).
+#
+# La renderiza `secre setup servicios` sustituyendo los marcadores @…@ de
+# config/nucleo/README.md. Es el núcleo: el chat de la app, la memoria y las
+# herramientas del MCP `secretaria`. Sin Telegram obligatorio, sin
+# CLIProxyAPI, sin STT, sin escritorio ni nada de otra máquina; cada
+# módulo que se active añade lo suyo.
+
+# El modelo. `custom` usa el bloque `providers.custom` (la `api:` y la clave
+# de `key_env`); con un proveedor de Hermes (anthropic, openrouter,
+# openai-codex…) ese bloque no se usa.
+model:
+  provider: @MODELO_PROVEEDOR@
+  default: @MODELO@
+
+providers:
+  custom:
+    api: @MODELO_URL@
+    key_env: @MODELO_CLAVE_ENV@
+
+agent:
+  max_turns: 15
+
+# La memoria del prefijo (MEMORY.md) se sigue leyendo al empezar la sesión, pero
+# el modelo no la edita (M31): sin el toolset `memory`, Hermes no le da la tool
+# ni la revisión de memoria en segundo plano. Las escrituras van por el MCP:
+# `memoria_proponer` (al diario) y `memoria_guardar` si es una cita literal del
+# usuario; lo del diario lo lleva al prefijo la consolidación de la noche
+# (`lasecre/consolidacion.py`), que se salta `trust` nunca.
+memory:
+  memory_enabled: true
+  user_profile_enabled: false
+
+# Lo que ve el modelo en cada canal. La app entra por el webhook (sin
+# Telegram) o por la sesión DM de Telegram (si se configura el bot): los dos
+# con lo mismo. Sin terminal ni ficheros: en el núcleo, la máquina no es suya.
+# `web`: web_search y web_extract (bloque `web` de abajo).
+platform_toolsets:
+  webhook: [secretaria, session_search, clarify, web]
+  telegram: [secretaria, session_search, clarify, web]
+  # Preguntar desde la Bandeja es de solo lectura: ninguna herramienta. Con
+  # `[]` Hermes añade los MCP (comprobado); `no_mcp` deja la lista vacía.
+  api_server: [no_mcp]
+
+# Buscar en internet en cualquier instancia. Con un proxy de OpenAI y su clave
+# en el .env, `secre-openai` (el plugin); si no está disponible, Hermes cae a
+# `backend` (tools/web_tools.py, `_get_capability_backend`): `secre-local`, sin
+# claves ni nube (lasecre/busqueda_local.py): el SearXNG de la instancia
+# (`[busqueda] searxng_url` en instancia.toml) o DuckDuckGo por `ddgs`, con
+# las páginas en trozos y un presupuesto de evidencia. Leer una página también
+# va por `secre-local`. Con «No sacar nada de mi equipo», `secre-openai` pasa
+# al camino local por su cuenta.
+web:
+  search_backend: secre-openai
+  backend: secre-local
+  extract_backend: secre-local
+
+# Las ~20 herramientas del núcleo caben a la vista: sin tool_search, el
+# modelo llama a calendario_buscar o correo_buscar sin un paso de más.
+tools:
+  tool_search:
+    enabled: "off"
+
+plugins:
+  enabled: ["lasecre"]
+  # Textos cortos para session_search, clarify y la web de Hermes
+  # (lasecre/tools_hermes.py, M24): mismos parámetros y handler; Hermes pide
+  # este permiso para que un plugin sustituya el esquema de una tool suya.
+  entries:
+    lasecre:
+      allow_tool_override: true
+      # Sin la `memory` de Hermes (M31): el plugin no la compacta, porque registrarla la
+      # volvería una toolset de plugin y Hermes la montaría aunque no esté arriba.
+      tools_hermes_fuera: [memory]
+
+mcp_servers:
+  secretaria:
+    command: "@PYTHON@"
+    args: ["-m", "lasecre.mcp_server"]
+    env:
+      PYTHONPATH: "@REPO@"
+      SECRE_PERFIL: "@PERFIL@"
+      SECRETARIA_RAIZ_ESTADO: "@ESTADO@"
+      SECRETARIA_ENV_PERFIL: "@PERFIL@/.env"
+      # Hermes da al MCP un entorno mínimo, no el .env: la clave del proyecto
+      # de Composio (correo y calendario del núcleo) se interpola de él.
+      COMPOSIO_API_KEY: "${COMPOSIO_API_KEY}"
+      # El índice de proyectos de la instancia (t3_proyecto), si lo hay.
+      SECRETARIA_PROYECTOS_TOML: "@ESTADO@/proyectos.toml"
+      # Transporte diferido (M24, M27; lasecre/puente.py): a la vista solo el
+      # núcleo y el puente usar_herramienta; las tools de los módulos se buscan
+      # con buscar_herramienta y no hacen crecer el prefijo.
+      SECRETARIA_TRANSPORTE: diferido
+    timeout: 900
+    connect_timeout: 30
+
+# La respuesta llega a la app por trozos (`delta`) editando un mensaje que no
+# existe: los envoltorios del plugin la desvían a `/interno/chat/evento`.
+streaming:
+  enabled: true
+  transport: edit
+
+display:
+  busy_input_mode: steer
+  busy_ack_enabled: false
+  tool_progress: "off"
+  interim_assistant_messages: false
+  platforms:
+    # Hermes no hace streaming en el webhook por defecto (`_TIER_MINIMAL` de
+    # gateway/display_config.py); la app sí lo quiere.
+    webhook:
+      streaming: true
+
+platforms:
+  # El webhook local por el que `secre-enlace-t3` despierta al gateway (la
+  # ruta `chat-app` está en webhook_subscriptions.json). Solo loopback.
+  webhook:
+    enabled: true
+    extra:
+      host: 127.0.0.1
+      port: 8645
+  # La API compatible con OpenAI de Hermes, para preguntar desde la Bandeja
+  # (`lasecre.modelo_directo`): el mismo proveedor y el mismo respaldo que el
+  # chat, sin herramientas. Solo loopback; la clave es API_SERVER_KEY del .env.
+  api_server:
+    enabled: true
+    extra:
+      host: 127.0.0.1
+      port: 8642
+
+# El modelo de respaldo si el principal falla (lo elige el hilo de modelos y
+# va en `[modelo] respaldo` de instancia.toml).
+@MODELO_RESPALDO@

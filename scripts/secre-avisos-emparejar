@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""secre-avisos-emparejar — manda a la persona el enlace para emparejar la app Avisos.
+
+    secre-avisos-emparejar [--rotar] [--seco]
+
+Crea (o lee) el emparejamiento de `~/.config/secretaria-upc/avisos-clave`
+(`lasecre.apns.emparejamiento`), monta `secreavisos://emparejar?…` y lo manda
+por el bot de la secre (`avisos.CanalBot`: la Bot API directa, al chat de
+`avisos.toml` o al de casa del perfil, sin pasar por la sesión de Hermes). A
+los 10 minutos el mensaje se borra solo: un temporizador de `systemd-run
+--user` vuelve a lanzar este script con `--borrar <message_id>`.
+
+Telegram solo acepta botones con enlaces http, https o tg, así que el enlace
+`secreavisos://` va en el texto, en un bloque que se copia con un toque, para
+abrirlo en Safari en el iPhone.
+
+- `--rotar`: clave y token nuevos. Lo emparejado hasta ahora deja de valer
+  (la app no descifra los avisos y la caja rechaza sus respuestas) hasta que
+  se abre el enlace nuevo.
+- `--seco`: no crea, no rota ni manda nada; solo dice si mandaría.
+
+Nunca imprime la clave, el token ni el enlace.
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(os.environ.get("SECRETARIA_REPO") or Path(__file__).resolve().parents[1])
+sys.path.insert(0, str(REPO))
+
+from lasecre import apns, avisos  # noqa: E402
+
+BORRAR_EN_S = 10 * 60
+
+
+def destino() -> str:
+    """El mismo que usa el repartidor para Telegram (`Repartidor.destino`)."""
+    chat = avisos.Ajustes.leer().chat
+    return f"telegram:{chat}" if chat else "telegram"
+
+
+def bot_listo() -> bool:
+    from lasecre.telegram import Telegram
+
+    return Telegram.desde_entorno(env_perfil=avisos._env_perfil()) is not None
+
+
+def texto(enlace: str, rotada: bool) -> str:
+    aviso = ("\n\nHe cambiado la clave, así que lo que tenías conectado deja de valer "
+             "hasta que abras este." if rotada else "")
+    return ("Para emparejar Avisos, toca el enlace para copiarlo y ábrelo en Safari en el iPhone:\n\n"
+            f"<code>{html.escape(enlace)}</code>{aviso}\n\n"
+            "Este mensaje se borra solo en 10 min.")
+
+
+def programar_borrado(mensaje: str, dest: str, segundos: int = BORRAR_EN_S) -> bool:
+    """Un temporizador de systemd del usuario que borra el mensaje. Sin secretos
+    en argv: solo el id del mensaje y el destino."""
+    systemd_run = shutil.which("systemd-run")
+    if not systemd_run:
+        return False
+    try:
+        proceso = subprocess.run(
+            [systemd_run, "--user", "--quiet", f"--on-active={int(segundos)}",
+             f"--setenv=SECRETARIA_REPO={REPO}", sys.executable, str(Path(__file__).resolve()),
+             "--borrar", str(mensaje), "--destino", dest],
+            capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return proceso.returncode == 0
+
+
+def main(argv: list[str] | None = None, *, canal=None, programar=programar_borrado,
+         listo=bot_listo) -> int:
+    parser = argparse.ArgumentParser(prog="secre-avisos-emparejar",
+                                     description=__doc__.splitlines()[0])
+    parser.add_argument("--rotar", action="store_true", help="clave y token nuevos")
+    parser.add_argument("--seco", action="store_true", help="no manda nada; dice si mandaría")
+    parser.add_argument("--borrar", metavar="MENSAJE", help=argparse.SUPPRESS)
+    parser.add_argument("--destino", help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    canal = canal or avisos.CanalBot()
+
+    if args.borrar:
+        try:
+            canal.borrar(args.destino or destino(), args.borrar)
+        except Exception as error:  # noqa: BLE001
+            print(f"secre-avisos-emparejar: no pude borrar el mensaje ({type(error).__name__})",
+                  file=sys.stderr)
+            return 1
+        return 0
+
+    dest = destino()
+    previo = apns.leer_emparejamiento()
+    if args.seco:
+        clave = ("rotaría la clave" if args.rotar else
+                 "usaría la clave que ya hay" if previo else "crearía una clave nueva")
+        if listo():
+            print(f"secre-avisos-emparejar: mandaría el enlace por Telegram ({clave}) "
+                  "y lo borraría a los 10 minutos")
+            return 0
+        print(f"secre-avisos-emparejar: no mandaría nada: falta el token o el chat del bot "
+              f"({clave})")
+        return 1
+
+    emp = apns.rotar_emparejamiento() if args.rotar else apns.emparejamiento()
+    try:
+        mensaje = canal.enviar(dest, texto(apns.enlace_emparejar(emp), args.rotar), None,
+                               False, True)
+    except Exception as error:  # noqa: BLE001 — el texto lleva la clave: no se enseña
+        print(f"secre-avisos-emparejar: Telegram no aceptó el mensaje ({type(error).__name__})",
+              file=sys.stderr)
+        return 1
+    rotada = " con clave nueva (hay que volver a emparejar)" if args.rotar else ""
+    if mensaje and programar(str(mensaje), dest):
+        print(f"secre-avisos-emparejar: enlace mandado por Telegram{rotada}; "
+              "se borra en 10 minutos")
+        return 0
+    print(f"secre-avisos-emparejar: enlace mandado por Telegram{rotada}, pero no he podido "
+          "programar el borrado: bórralo a mano cuando lo abras", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

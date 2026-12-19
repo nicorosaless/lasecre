@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""`systemctl` falso (vía `SECRE_SYSTEMCTL`) para un contenedor sin systemd.
+
+Solo `--user`: `daemon-reload` (nada), `enable [--now] <u>…` y `start`
+(lanza `ExecStart` de `~/.config/systemd/user/<u>` con sus `Environment=` y
+`WorkingDirectory=`, en segundo plano, con el log en `$NARU_E2E_DIR/<u>.log`),
+`stop`, `is-active` (una línea por unidad, como el de verdad) y `restart`.
+"""
+import os
+import shlex
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+UNIDADES = Path.home() / ".config/systemd/user"
+DIR = Path(os.environ.get("NARU_E2E_DIR", "/tmp/naru-e2e"))
+
+
+def _pid(u):
+    try:
+        pid = int((DIR / f"{u}.pid").read_text())
+        os.kill(pid, 0)
+        return pid
+    except (OSError, ValueError):
+        return None
+
+
+def _leer(u):
+    entorno, orden, cwd = dict(os.environ), None, None
+    for linea in (UNIDADES / u).read_text().splitlines():
+        linea = linea.strip()
+        if linea.startswith("Environment="):
+            for par in shlex.split(linea.split("=", 1)[1]):
+                k, _, v = par.partition("=")
+                entorno[k] = v
+        elif linea.startswith("ExecStart="):
+            orden = shlex.split(linea.split("=", 1)[1])
+        elif linea.startswith("WorkingDirectory="):
+            cwd = linea.split("=", 1)[1]
+    return orden, entorno, cwd
+
+
+def arrancar(u):
+    if _pid(u):
+        return
+    orden, entorno, cwd = _leer(u)
+    DIR.mkdir(parents=True, exist_ok=True)
+    log = open(DIR / f"{u}.log", "ab")
+    try:
+        p = subprocess.Popen(orden, env=entorno, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
+                             start_new_session=True)
+    except OSError as fallo:
+        print(f"{u}: no arranca: {fallo}", file=sys.stderr)
+        sys.exit(1)
+    (DIR / f"{u}.pid").write_text(str(p.pid))
+
+
+def parar(u):
+    """SIGTERM al grupo y espera (como systemd, hasta 30 s) a que acabe."""
+    pid = _pid(u)
+    if not pid:
+        return
+    os.killpg(pid, signal.SIGTERM)
+    for _ in range(300):
+        try:
+            if os.waitpid(pid, os.WNOHANG)[0]:
+                return
+        except ChildProcessError:
+            pass  # no es hijo nuestro: basta con que deje de existir
+        if _pid(u) is None:
+            return
+        time.sleep(0.1)
+    os.killpg(pid, signal.SIGKILL)
+
+
+args = [a for a in sys.argv[1:] if a not in ("--user", "--quiet", "--no-pager")]
+orden, resto = (args[0], args[1:]) if args else ("", [])
+unidades = [u for u in resto if not u.startswith("-")]
+if orden in ("daemon-reload", "reset-failed", "show-environment"):
+    sys.exit(0)
+if orden == "enable":
+    if "--now" in resto:
+        for u in unidades:
+            arrancar(u)
+    sys.exit(0)
+if orden == "start":
+    for u in unidades:
+        arrancar(u)
+    sys.exit(0)
+if orden in ("stop", "disable"):
+    for u in unidades:
+        parar(u)
+    sys.exit(0)
+if orden == "restart":
+    for u in unidades:
+        parar(u)
+        arrancar(u)
+    sys.exit(0)
+if orden == "is-active":
+    estados = ["active" if _pid(u) else "inactive" for u in unidades]
+    print("\n".join(estados))
+    sys.exit(0 if all(e == "active" for e in estados) else 3)
+print(f"falso_systemctl: no sé hacer {orden}", file=sys.stderr)
+sys.exit(2)

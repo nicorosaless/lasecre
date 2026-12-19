@@ -1,0 +1,129 @@
+Envía la cabecera de sesión a OpenCode Go (commit local 802c0e3 de la caja de origen; no está en NousResearch/hermes-agent).
+Se aplica con git apply sobre config/lasecre/hermes.commit.
+
+diff --git a/agent/agent_runtime_helpers.py b/agent/agent_runtime_helpers.py
+index 062549ed..0139d634 100644
+--- a/agent/agent_runtime_helpers.py
++++ b/agent/agent_runtime_helpers.py
+@@ -2344,8 +2344,30 @@ def create_openai_client(agent, client_kwargs: dict, *, reason: str, shared: boo
+                 if hk.lower() not in existing_lower:
+                     existing[hk] = hv
+             client_kwargs["default_headers"] = existing
++
++        # OpenCode Go requires a stable per-conversation session header. The
++        # API rejects requests without it, so model switches and request-client
++        # rebuilds must restore the header even when their runtime snapshot
++        # predates this requirement. Keep a caller-supplied value intact.
++        base_url = str(client_kwargs.get("base_url", "") or "")
++        is_opencode_go = (
++            agent.provider == "opencode-go"
++            or (
++                base_url_host_matches(base_url, "opencode.ai")
++                and "/zen/go/" in base_url.rstrip("/") + "/"
++            )
++        )
++        session_id = str(getattr(agent, "session_id", "") or "").strip()
++        if is_opencode_go and session_id:
++            existing = dict(client_kwargs.get("default_headers") or {})
++            existing_lower = {k.lower() for k in existing}
++            if "x-opencode-session" not in existing_lower:
++                existing["x-opencode-session"] = session_id
++            if "user-agent" not in existing_lower:
++                existing["User-Agent"] = "hermes-agent"
++            client_kwargs["default_headers"] = existing
+     except Exception:
+-        _ra().logger.debug("Copilot default-header guard skipped", exc_info=True)
++        _ra().logger.debug("Provider default-header guard skipped", exc_info=True)
+     # Uses the module-level `OpenAI` name, resolved lazily on first
+     # access via __getattr__ below. Tests patch via `run_agent.OpenAI`.
+     client = _ra().OpenAI(**client_kwargs)
+diff --git a/hermes_cli/models.py b/hermes_cli/models.py
+index 2a4e342b..4ad81225 100644
+--- a/hermes_cli/models.py
++++ b/hermes_cli/models.py
+@@ -493,6 +493,8 @@ _PROVIDER_MODELS: dict[str, list[str]] = {
+         "nemotron-3-ultra-free",
+     ],
+     "opencode-go": [
++        "gpt-5.6-luna",
++        "muse-spark-1.2-contributor",
+         "kimi-k3",
+         "kimi-k2.7-code",
+         "kimi-k2.6",
+@@ -4158,6 +4160,7 @@ def opencode_model_api_mode(provider_id: Optional[str], model_id: Optional[str])
+     - GPT-5 / Codex models on Zen use ``/v1/responses``
+     - Claude models on Zen use ``/v1/messages``
+     - MiniMax and Qwen models on Go use ``/v1/messages``
++    - GPT and Muse Spark on Go use ``/v1/responses``
+     - GLM / Kimi / DeepSeek / MiMo on Go use ``/v1/chat/completions``
+     - Qwen models on Zen use ``/v1/messages``
+     - Other Zen models (Gemini, GLM, Kimi, MiniMax, DeepSeek, etc.) use
+@@ -4172,6 +4175,8 @@ def opencode_model_api_mode(provider_id: Optional[str], model_id: Optional[str])
+         return "chat_completions"
+ 
+     if provider == "opencode-go":
++        if normalized.startswith("gpt-") or normalized.startswith("muse-spark"):
++            return "codex_responses"
+         if normalized.startswith("minimax-"):
+             return "anthropic_messages"
+         if normalized.startswith("qwen"):
+diff --git a/tests/plugins/model_providers/test_opencode_go_profile.py b/tests/plugins/model_providers/test_opencode_go_profile.py
+index 24b4274a..4a36fbc4 100644
+--- a/tests/plugins/model_providers/test_opencode_go_profile.py
++++ b/tests/plugins/model_providers/test_opencode_go_profile.py
+@@ -161,3 +161,13 @@ class TestOpenCodeGoFullKwargsIntegration:
+         )
+         assert "extra_body" not in kwargs
+         assert kwargs["reasoning_effort"] == "high"
++
++
++class TestOpenCodeGoCurrentModelRouting:
++    """Current OpenCode Go responses models must avoid chat completions."""
++
++    @pytest.mark.parametrize("model", ["gpt-5.6-luna", "muse-spark-1.2-contributor"])
++    def test_responses_models_use_responses_transport(self, model):
++        from hermes_cli.models import opencode_model_api_mode
++
++        assert opencode_model_api_mode("opencode-go", model) == "codex_responses"
+diff --git a/tests/run_agent/test_opencode_go_session_header.py b/tests/run_agent/test_opencode_go_session_header.py
+new file mode 100644
+index 00000000..eeb17b5b
+--- /dev/null
++++ b/tests/run_agent/test_opencode_go_session_header.py
+@@ -0,0 +1,36 @@
++"""Regression coverage for OpenCode Go's required conversation header."""
++
++from __future__ import annotations
++
++from unittest.mock import MagicMock
++
++
++def test_opencode_go_client_forwards_the_hermes_session_id(monkeypatch):
++    """Every OpenCode Go request client carries its stable conversation ID."""
++    captured = {}
++
++    def fake_openai(**kwargs):
++        captured.update(kwargs)
++        return MagicMock()
++
++    monkeypatch.setattr("run_agent.OpenAI", fake_openai)
++
++    from run_agent import AIAgent
++
++    agent = AIAgent.__new__(AIAgent)
++    agent.provider = "opencode-go"
++    agent.model = "deepseek-v4-flash"
++    agent.base_url = "https://opencode.ai/zen/go/v1"
++    agent.session_id = "telegram-chat-42"
++    agent._client_kwargs = {}
++
++    agent._create_openai_client(
++        {
++            "api_key": "test-key",
++            "base_url": "https://opencode.ai/zen/go/v1",
++        },
++        reason="test",
++        shared=False,
++    )
++
++    assert captured["default_headers"]["x-opencode-session"] == "telegram-chat-42"

@@ -1,0 +1,19 @@
+# Lee el correo y el calendario que conectaste (Composio, con tu clave) y llena
+# los Plazos, la Bandeja y «Esta semana» (lasecre/lector.py). Solo lee. Sin
+# conexiones o sin modelo no gasta nada. La lanza su timer y `secre setup apps`
+# al conectar Gmail o Calendar.
+[Unit]
+Description=La secre: leer correo y calendario (@PERFIL@)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=@PYTHON@ -m lasecre.cli lector
+WorkingDirectory=@REPO@
+Environment="PYTHONPATH=@REPO@"
+Environment="SECRE_PERFIL=@PERFIL@"
+Environment="SECRETARIA_RAIZ_ESTADO=@ESTADO@"
+Environment="TZ=@ZONA@"
+TimeoutStartSec=10min
+Nice=10
+MemoryMax=512M

@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+"""Qué sale al repo público `lasecre` (docs/lasecre/plan-nucleo.md §1 y §5).
+
+Lee la lista blanca `config/lasecre/publico.txt` y la aplica a los ficheros
+versionados:
+
+    scripts/lasecre-exportar --listar            # los ficheros que salen
+    scripts/lasecre-exportar --privados          # los que se quedan
+    scripts/lasecre-exportar --clasificar RUTA…  # publico|privado de cada una
+    scripts/lasecre-exportar --exportar DIR      # el repo público, con su commit
+
+`--exportar` (§5) copia lo público de HEAD a un directorio nuevo junto a DIR,
+le añade `LICENSE` y `README.md` (de `docs/lasecre/publico/`, que no salen) y
+pasa cinco comprobaciones: `gitleaks dir`, la lista negra (el patrón del §4,
+`config/lista-negra-publico.txt` y el correo de git del autor, con las
+excepciones de `config/lasecre/permitidos.txt`), la portabilidad (`portabilidad`:
+lo que ata el código a la máquina del autor, con las excepciones de
+`config/lasecre/portable.txt`), `pytest` en un venv nuevo y
+`pnpm install --frozen-lockfile && pnpm typecheck && pnpm test` en `movil/`.
+El gate corre ya con `git init -b main` y `git add -A` (los guardas del reparto
+leen `git ls-files`), en un venv con `pytest` y `pyyaml` (el producto corre en
+el venv de Hermes, que trae yaml). Si alguna falla, no hay commit y DIR no se
+crea. Si pasan todas, un commit de `lasecre <noreply@users.noreply.github.com>`
+y el directorio pasa a llamarse DIR. Nunca hace push.
+
+Solo biblioteca estándar.
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent
+MANIFIESTO = RAIZ / "config" / "lasecre" / "publico.txt"
+# Las reglas que nombran lo del autor (no sale; se lee detrás de MANIFIESTO si está).
+MANIFIESTO_INSTANCIA = RAIZ / "config" / "publico-instancia.txt"
+PERMITIDOS = RAIZ / "config" / "lasecre" / "permitidos.txt"
+# Las excepciones de lo que casa con la lista negra privada: privadas como ella.
+PERMITIDOS_INSTANCIA = RAIZ / "config" / "permitidos-instancia.txt"
+PORTABLE = RAIZ / "config" / "lasecre" / "portable.txt"
+LISTA_NEGRA = RAIZ / "config" / "lista-negra-publico.txt"
+# LICENSE (el texto oficial de https://www.gnu.org/licenses/agpl-3.0.txt) y el
+# README del proyecto. Viven en la instancia: los docs de trabajo no salen.
+EXTRAS = RAIZ / "docs" / "lasecre" / "publico"
+AÑADIDOS = ("LICENSE", "README.md")
+# El patrón de plan-nucleo §4 (el mismo que tests/test_lasecre_sin_nico.py).
+PATRON_NICO = r"(?<![a-záéíóúñü])nico|tail[0-9a-f]{6}(?![0-9a-z])|ubuntu-devbox"
+# Los que nombran el patrón a propósito (los mismos que se salta el test).
+NOMBRAN_EL_PATRON = ("config/lasecre/permitidos.txt", "tests/test_lasecre_sin_nico.py",
+                     "scripts/lasecre-exportar", "config/lasecre/portable.txt",
+                     "tests/test_lasecre_portable.py")
+AUTOR = ("lasecre", "noreply@users.noreply.github.com")
+MENSAJE = "lasecre: primera versión pública"
+# Lo que instala el venv del gate: pytest y lo que trae el venv de Hermes y usa el producto.
+DEPENDENCIAS_GATE = ("pytest", "pyyaml")
+
+
+def _patron(glob: str) -> re.Pattern:
+    """Un glob de `publico.txt` como regex: `**` cruza `/`, `*` y `?` no."""
+    trozos, i = [], 0
+    while i < len(glob):
+        if glob.startswith("**/", i):
+            trozos.append("(?:.*/)?")
+            i += 3
+        elif glob.startswith("**", i):
+            trozos.append(".*")
+            i += 2
+        elif glob[i] == "*":
+            trozos.append("[^/]*")
+            i += 1
+        elif glob[i] == "?":
+            trozos.append("[^/]")
+            i += 1
+        else:
+            trozos.append(re.escape(glob[i]))
+            i += 1
+    return re.compile("".join(trozos) + r"\Z")
+
+
+def reglas(texto: str) -> list[tuple[bool, re.Pattern]]:
+    """(sale, patrón) por cada línea útil, en orden."""
+    salida = []
+    for linea in texto.splitlines():
+        linea = linea.strip()
+        if not linea or linea.startswith("#"):
+            continue
+        sale = not linea.startswith("!")
+        salida.append((sale, _patron(linea.lstrip("!"))))
+    return salida
+
+
+def es_publico(ruta: str, reglas_: list[tuple[bool, re.Pattern]]) -> bool:
+    publico = False
+    for sale, patron in reglas_:
+        if patron.match(ruta):
+            publico = sale
+    return publico
+
+
+def versionados() -> list[str]:
+    salida = subprocess.run(["git", "ls-files", "-z"], cwd=RAIZ, check=True,
+                            capture_output=True, text=True).stdout
+    return sorted(f for f in salida.split("\0") if f)
+
+
+def clasificar(rutas: list[str], manifiesto: Path = MANIFIESTO,
+               instancia: Path = MANIFIESTO_INSTANCIA) -> dict[str, bool]:
+    texto = manifiesto.read_text(encoding="utf-8")
+    if instancia.exists():
+        texto += "\n" + instancia.read_text(encoding="utf-8")
+    r = reglas(texto)
+    return {ruta: es_publico(ruta, r) for ruta in rutas}
+
+
+# --- exportar (§5) ------------------------------------------------------------------
+
+
+def permitidos(ruta: Path = PERMITIDOS, instancia: Path | None = PERMITIDOS_INSTANCIA) -> list[tuple[str, str]]:
+    """(ruta, trozo de la línea) de cada excepción de `permitidos.txt` y, en la instancia,
+    de `permitidos-instancia.txt`."""
+    salida = []
+    texto = ruta.read_text(encoding="utf-8")
+    if instancia is not None and instancia.exists():
+        texto += "\n" + instancia.read_text(encoding="utf-8")
+    for linea in texto.splitlines():
+        if linea.strip() and not linea.startswith("#"):
+            ruta_, trozo, _porque = linea.split("\t", 2)
+            salida.append((ruta_, trozo))
+    return salida
+
+
+def terminos_lista_negra(ruta: Path = LISTA_NEGRA) -> list[str]:
+    """Los de la instancia y el correo de git del autor (no se escribe en ningún sitio)."""
+    lineas = (l.strip() for l in ruta.read_text(encoding="utf-8").splitlines())
+    terminos = [l for l in lineas if l and not l.startswith("#")]
+    correo = subprocess.run(["git", "config", "user.email"], cwd=RAIZ,
+                            capture_output=True, text=True).stdout.strip()
+    if correo:
+        terminos.append(correo)
+    return terminos
+
+
+def patron_lista_negra(terminos: list[str]) -> re.Pattern:
+    return re.compile("|".join([PATRON_NICO, *(re.escape(t) for t in terminos)]), re.I)
+
+
+def lista_negra(arbol: Path, patron: re.Pattern,
+                permitidos: list[tuple[str, str]]) -> list[tuple[str, int, str]]:
+    """(ruta, línea, texto) de lo que casa y no está permitido. Los binarios no se leen."""
+    halladas = []
+    for fichero in sorted(p for p in arbol.rglob("*") if p.is_file() and ".git" not in p.parts):
+        ruta = fichero.relative_to(arbol).as_posix()
+        if ruta in NOMBRAN_EL_PATRON:
+            continue
+        try:
+            texto = fichero.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        for n, linea in enumerate(texto.splitlines(), 1):
+            if patron.search(linea) and not any(r == ruta and trozo in linea for r, trozo in permitidos):
+                halladas.append((ruta, n, linea))
+    return halladas
+
+
+# --- portabilidad: lo que solo funciona en la máquina del autor ----------------------
+#
+# Patrones genéricos (sin nombres del autor: esos van en la lista negra privada). Cada regla:
+# (id, patrón, prefijos de ruta donde no se mira, si la línea es un valor por defecto).
+_IP_TAILSCALE = r"(?<![\d.])100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}(?![\d.])"
+REGLAS_PORTABLES = (
+    # Una casa concreta. Los tests y pruebas/ usan casas inventadas (/home/marta, la del contenedor).
+    ("casa", re.compile(r"(?<![\w.:/-])/(?:home|Users)/[A-Za-z0-9._-]+"), ("tests/", "pruebas/"), None),
+    # Un host de la flota de alguien (`algo-devbox`).
+    ("host", re.compile(r"\b[a-z0-9]+-devbox\b", re.I), (), None),
+    # Una IP de Tailscale (100.64.0.0/10) de verdad; 100.64.0.x es la de los ejemplos.
+    ("ip-tailscale", re.compile(_IP_TAILSCALE), (), re.compile(r"(?<![\d.])100\.64\.0\.\d{1,3}(?![\d.])")),
+    # Credenciales de las herramientas de agentes del autor.
+    ("config-agents", re.compile(r"\.config/agents\b"), (), None),
+    # La instancia privada de la que sale el núcleo: estado, perfil y unidades con su nombre.
+    ("instancia-autor", re.compile(r"secretaria-upc"), (), None),
+    # La zona del autor escrita a fuego: tiene que salir de `instancia.zona` (los tests eligen la suya).
+    ("zona-fija", re.compile(r"Europe/Madrid"), ("tests/", "packs/upc-raco-atenea/tests/"),
+     re.compile(r"defecto|default", re.I)),
+)
+
+
+def permitidos_portables(ruta: Path = PORTABLE) -> list[tuple[str, str, str]]:
+    """(ruta, trozo, porqué) de `portable.txt`."""
+    salida = []
+    for linea in ruta.read_text(encoding="utf-8").splitlines():
+        if linea.strip() and not linea.startswith("#"):
+            ruta_, trozo, porque = linea.split("\t", 2)
+            salida.append((ruta_, trozo, porque))
+    return salida
+
+
+def portabilidad_lineas(ruta: str, texto: str) -> list[tuple[str, int, str]]:
+    """(regla, línea, texto) de lo que ata `texto` (el fichero `ruta`) a una máquina."""
+    halladas = []
+    for n, linea in enumerate(texto.splitlines(), 1):
+        for regla, patron, fuera, vale in REGLAS_PORTABLES:
+            if fuera and ruta.startswith(fuera):
+                continue
+            for m in patron.finditer(linea):
+                if vale is not None and (vale.search(linea) if regla == "zona-fija" else vale.fullmatch(m.group())):
+                    continue
+                halladas.append((regla, n, linea))
+                break
+    return halladas
+
+
+def portabilidad(arbol: Path, permitidos: list[tuple[str, str, str]]) -> list[tuple[str, str, int, str]]:
+    """(regla, ruta, línea, texto) de lo que casa en `arbol` y no está en `portable.txt`."""
+    halladas = []
+    for fichero in sorted(p for p in arbol.rglob("*") if p.is_file() and ".git" not in p.parts
+                          and "node_modules" not in p.parts):
+        ruta = fichero.relative_to(arbol).as_posix()
+        if ruta in NOMBRAN_EL_PATRON:
+            continue
+        try:
+            texto = fichero.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        for regla, n, linea in portabilidad_lineas(ruta, texto):
+            if not any(r == ruta and trozo in linea for r, trozo, _ in permitidos):
+                halladas.append((regla, ruta, n, linea))
+    return halladas
+
+
+def _paso(nombre: str, orden: list[str], cwd: Path, **kw) -> bool:
+    print(f"· {nombre}: {' '.join(orden)}", flush=True)
+    r = subprocess.run(orden, cwd=cwd, **kw)
+    print(f"  {'ok' if r.returncode == 0 else f'FALLA (código {r.returncode})'}", flush=True)
+    return r.returncode == 0
+
+
+def _dentro_de_un_repo(ruta: Path) -> bool:
+    padre = ruta
+    while not padre.exists():
+        padre = padre.parent
+    return subprocess.run(["git", "-C", str(padre), "rev-parse", "--git-dir"],
+                          capture_output=True).returncode == 0
+
+
+def copiar(destino: Path, rutas: list[str]) -> None:
+    """Lo público tal como está en HEAD (no lo que haya sin commit), con sus permisos."""
+    tar = subprocess.run(["git", "archive", "--format=tar", "HEAD", "--", *rutas], cwd=RAIZ,
+                         check=True, capture_output=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(tar)) as t:
+        t.extractall(destino, filter="data")
+    for extra in AÑADIDOS:
+        shutil.copy2(EXTRAS / extra, destino / extra)
+
+
+def exportar(dir_: Path) -> int:
+    dir_ = dir_.expanduser().resolve()
+    if dir_.exists():
+        print(f"{dir_} ya existe: no lo piso", file=sys.stderr)
+        return 2
+    if _dentro_de_un_repo(dir_):
+        print(f"{dir_} está dentro de un repo de git: el público va fuera", file=sys.stderr)
+        return 2
+    head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=RAIZ, check=True,
+                          capture_output=True, text=True).stdout.strip()
+    rutas = [r for r, sale in clasificar(versionados()).items() if sale]
+    dir_.parent.mkdir(parents=True, exist_ok=True)
+    obra = Path(tempfile.mkdtemp(prefix=f".{dir_.name}-", dir=dir_.parent))
+    aparte = Path(tempfile.mkdtemp(prefix="lasecre-gate-"))
+    try:
+        copiar(obra, rutas)
+        print(f"{len(rutas) + 2} ficheros de {head} en {obra}", flush=True)
+        fallos = []
+        if not _paso("gitleaks", ["gitleaks", "dir", str(obra), "--no-banner", "--redact",
+                                  "--exit-code", "1", "--log-level", "warn"], obra):
+            fallos.append("gitleaks")
+        halladas = lista_negra(obra, patron_lista_negra(terminos_lista_negra()), permitidos())
+        print(f"· lista negra: {len(halladas)} sin permiso", flush=True)
+        for ruta, n, _linea in halladas:  # sin el texto: podría ser lo que se esconde
+            print(f"  {ruta}:{n}")
+        if halladas:
+            fallos.append("lista negra")
+        atadas = portabilidad(obra, permitidos_portables())
+        print(f"· portabilidad: {len(atadas)} sin permiso", flush=True)
+        for regla, ruta, n, _linea in atadas:
+            print(f"  {regla}\t{ruta}:{n}")
+        if atadas:
+            fallos.append("portabilidad")
+        git = ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
+               "-c", f"user.name={AUTOR[0]}", "-c", f"user.email={AUTOR[1]}"]
+        subprocess.run([*git, "init", "-q", "-b", "main"], cwd=obra, check=True)
+        subprocess.run([*git, "add", "-A"], cwd=obra, check=True)
+        venv = aparte / "venv"
+        entorno = {k: v for k, v in os.environ.items() if not k.startswith(("VIRTUAL_ENV", "PYTHON"))}
+        if not (_paso("venv", ["uv", "venv", "-q", "--python", "3.11", str(venv)], aparte, env=entorno)
+                and _paso("pytest (instalar)", ["uv", "pip", "install", "-q", "--python",
+                                                str(venv / "bin" / "python"), *DEPENDENCIAS_GATE], aparte, env=entorno)
+                and _paso("pytest", [str(venv / "bin" / "python"), "-m", "pytest", "-q", "-p",
+                                     "no:cacheprovider"], obra, env=entorno)):
+            fallos.append("pytest")
+        movil = obra / "movil"
+        if not all(_paso(f"movil: {o[-1]}", o, movil) for o in (
+                ["pnpm", "install", "--frozen-lockfile", "--silent"],
+                ["pnpm", "typecheck"], ["pnpm", "test"])):
+            fallos.append("movil")
+        if fallos:
+            print(f"No hay commit: falla {', '.join(fallos)}. {dir_} no se crea.", file=sys.stderr)
+            return 1
+        subprocess.run([*git, "commit", "-q", "-m", MENSAJE], cwd=obra, check=True,
+                       env={**os.environ, "GIT_AUTHOR_NAME": AUTOR[0], "GIT_AUTHOR_EMAIL": AUTOR[1],
+                            "GIT_COMMITTER_NAME": AUTOR[0], "GIT_COMMITTER_EMAIL": AUTOR[1]})
+        # Fuera lo que dejó el gate (node_modules, cachés): queda solo lo del commit.
+        subprocess.run(["git", "clean", "-q", "-fdx"], cwd=obra, check=True)
+        obra.rename(dir_)
+        obra = None
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=dir_, check=True,
+                             capture_output=True, text=True).stdout.strip()
+        print(f"Hecho: {dir_} en {sha} (de {head} de la instancia)")
+        return 0
+    finally:
+        shutil.rmtree(aparte, ignore_errors=True)
+        if obra is not None:
+            shutil.rmtree(obra, ignore_errors=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    g = p.add_mutually_exclusive_group(required=True)
+    g.add_argument("--listar", action="store_true", help="los ficheros versionados que salen")
+    g.add_argument("--privados", action="store_true", help="los que se quedan en la instancia")
+    g.add_argument("--clasificar", nargs="+", metavar="RUTA")
+    g.add_argument("--exportar", metavar="DIR", type=Path,
+                   help="el repo público en DIR (nuevo, fuera de todo repo), con su commit")
+    a = p.parse_args(argv)
+    if a.exportar:
+        return exportar(a.exportar)
+    if a.clasificar:
+        for ruta, publico in clasificar(a.clasificar).items():
+            print(f"{'publico' if publico else 'privado'}\t{ruta}")
+        return 0
+    for ruta, publico in clasificar(versionados()).items():
+        if publico == bool(a.listar):
+            print(ruta)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
