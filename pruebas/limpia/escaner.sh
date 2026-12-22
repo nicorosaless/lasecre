@@ -10,7 +10,7 @@
 #
 #   --publico DIR   un árbol ya exportado (con su commit); sin él, exporta HEAD con
 #                   `scripts/lasecre-exportar --exportar` (pasa su puerta: unos minutos).
-#   --distros       por defecto: ubuntu:24.04 ubuntu:22.04 debian:12 fedora:41.
+#   --distros       por defecto: ubuntu:24.04 ubuntu:22.04 debian:12 fedora:41 archlinux:latest.
 #   --paralelo      contenedores a la vez (4 GB cada uno; Docker tiene 10 GB): 1 o 2.
 #   --conservar     no borra los contenedores (lasecre-escaner-<distro>).
 #   --limpiar       al acabar, borra también las imágenes y las cachés de uv del escáner.
@@ -40,7 +40,7 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PUBLICO=""
-DISTROS="ubuntu:24.04 ubuntu:22.04 debian:12 fedora:41"
+DISTROS="ubuntu:24.04 ubuntu:22.04 debian:12 fedora:41 archlinux:latest"
 PARALELO=1
 CONSERVAR=""
 LIMPIAR=""

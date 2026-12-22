@@ -11,8 +11,9 @@ Está hecha sobre [Hermes Agent](https://github.com/NousResearch/hermes-agent).
 
 ## Qué necesitas
 
-- Un servidor con Linux (Ubuntu, Debian o Fedora, con systemd) que esté siempre
-  encendido. Vale un VPS, y puedes entrar como `root`. También funciona en un Mac.
+- Un ordenador con Linux y systemd (Ubuntu, Debian, Fedora, Arch u Omarchy) que
+  esté siempre encendido. Vale un VPS, y puedes entrar como `root`. También
+  funciona en un Mac. Si es un portátil, cerrado o suspendido no contesta.
 - Un iPhone con dos apps: [Tailscale](https://apps.apple.com/app/tailscale/id1470499037)
   y La secre, desde [TestFlight](https://testflight.apple.com/join/sJ5nQHCr).
   Tailscale conecta el iPhone con tu servidor sin abrirlo a internet. Entra con
@@ -26,7 +27,7 @@ Está hecha sobre [Hermes Agent](https://github.com/NousResearch/hermes-agent).
 
 ## Instalarla
 
-1. En el servidor, ejecuta:
+1. En ese ordenador, ejecuta:
 
    ```
    curl -fsSL https://raw.githubusercontent.com/nicorosaless/lasecre/main/scripts/instalar.sh | bash
@@ -37,7 +38,7 @@ Está hecha sobre [Hermes Agent](https://github.com/NousResearch/hermes-agent).
 3. Pega tu API key de Composio, o pulsa Intro y ponla luego en la app.
 4. Abre La secre, toca «Escanear el QR» y apunta al último QR de la terminal.
    Vale 10 minutos; `secre emparejar` te da otro.
-5. En la app, elige con qué piensa y conecta Google o Atenea. Google pregunta dos
+5. En la app, elige con qué piensa y conecta Google, el Racó o Atenea. Google pregunta dos
    veces: una por el correo y otra por el calendario.
 
 Al acabar, la secre se presenta en el chat. En unos minutos te cuenta qué plazos

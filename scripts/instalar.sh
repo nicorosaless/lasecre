@@ -157,6 +157,9 @@ comprobar_linux() {
     como_root loginctl enable-linger "$USUARIO" || nota "No lo he podido activar; hazlo luego a mano."
   fi
   nota "$distro con systemd de usuario: bien."
+  if compgen -G "/sys/class/power_supply/BAT*" >/dev/null; then
+    nota "Es un portátil: si se suspende o lo cierras, la secre no contesta hasta que vuelva. Déjalo enchufado y abierto."
+  fi
 }
 
 # La CLI de Tailscale: `tailscale` en el PATH o, en macOS, la de la app.
@@ -207,12 +210,20 @@ instalar_tailscale() {
 
 # El enlace y el QR salen por la salida de errores de `tailscale up`: no se tapa nunca.
 entrar_tailscale() {
+  # Con sesión pero apagado (`tailscale down`): encenderlo tal como estaba, sin tocar su configuración.
+  case "$(tailscale status 2>&1 || true)" in
+    *"is stopped"*) tailscale up </dev/null >/dev/null 2>&1 || como_root tailscale up >/dev/null 2>&1
+                    tailscale status >/dev/null 2>&1 && return 0 ;;
+  esac
   nota "Escanea este QR con el iPhone (o abre el enlace) y entra con tu cuenta de Tailscale."
   nota "Que sea personal (Gmail, GitHub, Apple). Con la de la uni o el trabajo compartirías red con toda su gente."
   nota "En el iPhone, usa esa misma cuenta en la app de Tailscale."
   local qr=() ayuda
   ayuda="$(tailscale up --help 2>&1 || true)"
   case "$ayuda" in *--qr*) qr=(--qr) ;; esac
+  # Si ya estaba configurado (Omarchy lo deja con --accept-routes), `up` exige repetir cada opción.
+  # Se le repite la única que pone un instalador conocido.
+  case "$(como_root tailscale debug prefs 2>/dev/null || true)" in *'"RouteAll": true'*) qr+=(--accept-routes) ;; esac
   if [ "$(id -u)" = 0 ]; then tailscale up ${qr[@]+"${qr[@]}"} </dev/null
   else tailscale up --operator="$USUARIO" ${qr[@]+"${qr[@]}"} </dev/null \
     || como_root tailscale up --operator="$USUARIO" ${qr[@]+"${qr[@]}"}

@@ -19,8 +19,13 @@ RUN set -e; \
       # Fedora deja /etc/shadow en 000 y confía en las capacidades de root; en un contenedor
       # el PAM de user@.service no las tiene y el systemd del usuario no arranca. 0400 basta.
       chmod 0400 /etc/shadow; \
+    elif command -v pacman >/dev/null; then \
+      pacman -Syu --noconfirm --needed systemd dbus git curl ca-certificates tzdata python openssl openssh \
+        tar procps-ng util-linux sudo; \
+      pacman -Scc --noconfirm; \
+      chmod 0400 /etc/shadow; \
     else \
-      echo "Dockerfile.distro: sin apt ni dnf" >&2; exit 1; \
+      echo "Dockerfile.distro: sin apt, dnf ni pacman" >&2; exit 1; \
     fi; \
     useradd -m -s /bin/bash marta; \
     for u in systemd-resolved systemd-networkd systemd-timesyncd getty@tty1 console-getty \
