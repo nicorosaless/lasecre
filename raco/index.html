@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Volver a La secre</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:16px;padding:24px;
+font:17px/1.4 -apple-system,system-ui,sans-serif;text-align:center;background:#fcfcfc;color:#111112}
+a{padding:14px 28px;border-radius:26px;background:#111112;color:#fff;font-weight:600;text-decoration:none}
+@media (prefers-color-scheme:dark){body{background:#000;color:#fff}a{background:#fff;color:#111112}}
+</style>
+</head>
+<body>
+<p id="texto">Volviendo a La secre…</p>
+<a id="volver" hidden>Volver a La secre</a>
+<script>
+// La FIB vuelve aquí con ?code=…&state=…; la app lo recibe y lo manda al servidor de la persona, que
+// comprueba el state. Esta página no guarda ni envía nada.
+(function () {
+  var q = new URLSearchParams(location.search), v = new URLSearchParams();
+  ["code", "state", "error"].forEach(function (k) { if (q.get(k)) v.set(k, q.get(k)); });
+  if (!v.get("state")) { document.getElementById("texto").textContent = "Abre esta página desde la app La secre."; return; }
+  var url = "secre://raco?" + v.toString(), a = document.getElementById("volver");
+  a.href = url; a.hidden = false;
+  location.replace(url);
+})();
+</script>
+</body>
+</html>
