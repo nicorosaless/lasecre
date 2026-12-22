@@ -47,6 +47,10 @@ y qué correos ha encontrado. Después te manda un resumen a las 8:00 y te avisa
 
 Si algo no va, `secre doctor` dice qué falla y cómo se arregla.
 
+Tailscale pide volver a entrar cada 180 días. Para que tu servidor no se
+desconecte entonces, en la [lista de máquinas](https://login.tailscale.com/admin/machines)
+abre el menú «…» de la suya y elige «Disable key expiry».
+
 ### Con tu agente
 
 Si usas un agente de código en el ordenador (Claude Code, Codex, Cursor…),
