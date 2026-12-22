@@ -1,0 +1,14 @@
+{
+  "version": "0.2.0",
+  "canal": "estable",
+  "secuencia": 20261222132100,
+  "commit": "a9363b2f5851622cff263467e0d0d74e18336279",
+  "hermes": "0957277f2f468bac22bbfcfa7c43029858c9597e",
+  "esquema": 0,
+  "app_minima": "",
+  "publicada": "2026-12-22T13:21:00+00:00",
+  "tarball": {
+    "url": "0.2.0.tar.gz",
+    "sha256": "15d8ef70f6c8153f127801042d6aadd8d04620b0ca3e8070bfe0f0661203012e"
+  }
+}
