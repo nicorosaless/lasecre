@@ -21,7 +21,8 @@
 #      timers (systemd de usuario en Linux, LaunchAgents en macOS: leer correo y
 #      calendario cada 20 minutos, la memoria cada noche y las actualizaciones;
 #      lasecre/unidades.py) y `tailscale serve` (solo dentro de tu tailnet);
-#   8. imprime la URL de la web de bienvenida y su QR.
+#   8. te pide la clave de tu Composio (se puede saltar: la app la pide luego);
+#   9. acaba con el QR para emparejar el iPhone. El resto se hace en la app.
 #
 # Volver a lanzarlo es seguro: lo que ya está igual no se toca.
 # Funciona con el bash 3.2 de macOS y con las herramientas BSD (sin mapfile,
@@ -58,8 +59,11 @@ LASECRE_CANAL="${LASECRE_CANAL:-estable}"
 FIRMANTES_DEFECTO='lasecre namespaces="lasecre-version" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDDP8Ze1IOnFVsEEbgu0D7L56YH+wLehEX0tl9UAcXTJ'
 
 SO="$(uname -s)"
+USUARIO="$(id -un)"   # $USER puede faltar (cron, contenedores, algunos `ssh orden`)
+PUERTO_SERVE=8469     # el de lasecre/setup.py
 BIN="$HOME/.local/bin"
 APP_TAILSCALE="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+APP_IPHONE="https://testflight.apple.com/join/sJ5nQHCr"
 ESPEJO="$LASECRE_DIR/fuente.git"
 MARCA="lasecre-instalar"
 
@@ -67,6 +71,16 @@ paso() { printf '\n\033[1m→ %s\033[0m\n' "$*"; }
 nota() { printf '  %s\n' "$*"; }
 falla() { printf '\n\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 hay_terminal() { { : </dev/tty; } 2>/dev/null; }
+
+# En un VPS se entra como root y a veces no hay sudo. La entrada va del terminal
+# (con `curl | bash`, la normal es este script).
+como_root() {
+  if [ "$(id -u)" = 0 ]; then "$@"
+  elif ! command -v sudo >/dev/null; then return 1
+  elif hay_terminal; then sudo "$@" </dev/tty
+  else sudo -n "$@"
+  fi
+}
 
 # La orden que instala paquetes en esta distro, para los mensajes.
 orden_paquetes() { # orden_paquetes <paquete…>
@@ -137,12 +151,10 @@ comprobar_linux() {
   if ! "${SECRE_SYSTEMCTL:-systemctl}" --user show-environment >/dev/null 2>&1; then
     falla "No hay systemd de usuario en esta sesión. Entra por SSH o en una sesión normal."
   fi
-  if command -v loginctl >/dev/null && [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" != "yes" ]; then
+  if command -v loginctl >/dev/null && [ "$(loginctl show-user "$USUARIO" -p Linger --value 2>/dev/null)" != "yes" ]; then
     nota "Para que la secre siga encendida sin sesión abierta hace falta 'linger':"
-    nota "  sudo loginctl enable-linger $USER"
-    if hay_terminal; then
-      sudo loginctl enable-linger "$USER" </dev/tty || nota "No lo he podido activar; hazlo luego a mano."
-    fi
+    nota "  sudo loginctl enable-linger $USUARIO"
+    como_root loginctl enable-linger "$USUARIO" || nota "No lo he podido activar; hazlo luego a mano."
   fi
   nota "$distro con systemd de usuario: bien."
 }
@@ -156,6 +168,7 @@ cli_tailscale() {
 }
 
 instalar_uv() {
+  export SECRE_PATH_ORIGINAL="$PATH"   # el de tu terminal: `secre emparejar` mira si ya se encuentra ahí
   export PATH="$BIN:$PATH"
   if command -v uv >/dev/null; then
     nota "uv ya está ($(uv --version))."
@@ -177,18 +190,48 @@ instalar_tailscale() {
     return
   fi
   if ! command -v tailscale >/dev/null; then
-    nota "No está instalado. Lo instalo con el script oficial (pide tu contraseña de sudo)."
+    nota "No está instalado. Lo instalo con el script oficial (puede pedir tu contraseña de sudo)."
     curl -fsSL https://tailscale.com/install.sh | sh
   fi
-  # Sin operador, `tailscale serve` pide root cada vez.
-  if ! tailscale serve status >/dev/null 2>&1; then
-    sudo tailscale set --operator="$USER" </dev/tty 2>/dev/null || true
+  # Instalado pero parado (unas distros no arrancan lo que instalan).
+  if [ -d /run/systemd/system ] && ! systemctl is-active --quiet tailscaled 2>/dev/null; then
+    como_root systemctl enable --now tailscaled >/dev/null 2>&1 || nota "No he podido arrancar tailscaled: sudo systemctl enable --now tailscaled"
   fi
+  # Sin operador, `tailscale serve` y `tailscale up` piden root cada vez.
+  [ "$(id -u)" = 0 ] || como_root tailscale set --operator="$USUARIO" 2>/dev/null || true
   if ! tailscale status >/dev/null 2>&1; then
-    nota "Abre el enlace que sale ahora y entra con tu cuenta (la misma que pondrás en el iPhone):"
-    tailscale up --operator="$USER" 2>/dev/null || sudo tailscale up --operator="$USER" </dev/tty
+    entrar_tailscale || falla "Tailscale sigue sin sesión. Lanza 'sudo tailscale up --operator=$USUARIO' y repite esto."
   fi
   nota "Tailscale conectado."
+}
+
+# El enlace y el QR salen por la salida de errores de `tailscale up`: no se tapa nunca.
+entrar_tailscale() {
+  nota "Escanea este QR con el iPhone (o abre el enlace) y entra con tu cuenta de Tailscale."
+  nota "Que sea personal (Gmail, GitHub, Apple). Con la de la uni o el trabajo compartirías red con toda su gente."
+  nota "En el iPhone, usa esa misma cuenta en la app de Tailscale."
+  local qr=() ayuda
+  ayuda="$(tailscale up --help 2>&1 || true)"
+  case "$ayuda" in *--qr*) qr=(--qr) ;; esac
+  if [ "$(id -u)" = 0 ]; then tailscale up ${qr[@]+"${qr[@]}"} </dev/null
+  else tailscale up --operator="$USUARIO" ${qr[@]+"${qr[@]}"} </dev/null \
+    || como_root tailscale up --operator="$USUARIO" ${qr[@]+"${qr[@]}"}
+  fi
+}
+
+# Un tailnet nuevo no tiene HTTPS: `tailscale serve` da un enlace para activarlo y espera. Se
+# lanza aquí, a la vista, porque `secre setup servicios` se queda con su salida.
+publicar_en_tailnet() {
+  [ "${LASECRE_SIN_TAILSCALE:-}" = "1" ] && return 0
+  local ts puesto
+  ts="$(cli_tailscale)"
+  [ -n "$ts" ] || return 0
+  puesto="$("$ts" serve status --json 2>/dev/null || true)"
+  case "$puesto" in *"\"$PUERTO_SERVE\""*) return 0 ;; esac
+  paso "Publico la secre dentro de tu Tailscale (solo la ven tus aparatos)"
+  nota "Si Tailscale te da un enlace para activar HTTPS, ábrelo, acéptalo y espera aquí."
+  "$ts" serve --bg "--https=$PUERTO_SERVE" "http://127.0.0.1:${SECRE_PUERTO_ENLACE:-8649}" </dev/null \
+    || falla "Tailscale no ha publicado la secre. Activa HTTPS en https://login.tailscale.com/admin/dns y vuelve a lanzar esto."
 }
 
 # En macOS no se instala nada con sudo: la app de Tailscale la pone la persona.
@@ -427,6 +470,33 @@ try: print(json.load(sys.stdin).get("detalle", ""))
 except ValueError: print("")'
 }
 
+# La clave se escribe a ciegas y va por la entrada de `secre`: ni en argv ni en el entorno.
+clave_composio() {
+  paso "Composio (con esto leo tu correo y tu calendario)"
+  local clave salida intento
+  salida="$("$SECRE" setup composio 2>/dev/null || true)"
+  case "$salida" in *'"estado": "hecho"'*) nota "Tu clave ya está puesta."; return ;; esac
+  if ! hay_terminal; then
+    nota "Saltado: la app te la pedirá al conectar Google."
+    return
+  fi
+  nota "1. Abre https://dashboard.composio.dev/~/project/settings/api-keys y entra o crea tu cuenta."
+  nota "2. Pulsa «Create API Key», marca «Write All» y cópiala."
+  nota "3. Pégala aquí (no se ve al pegarla). Intro para saltar: la app te la pedirá."
+  for intento in 1 2 3; do
+    printf '  API key: '
+    IFS= read -rs clave </dev/tty || clave=""
+    printf '\n'
+    [ -n "$clave" ] || { nota "Saltado."; return; }
+    if salida="$(printf '%s\n' "$clave" | "$SECRE" setup composio --clave-stdin 2>/dev/null)"; then
+      nota "$(printf '%s' "$salida" | detalle)."
+      return
+    fi
+    nota "$(printf '%s' "$salida" | detalle)."
+  done
+  nota "Sigo sin ella: la app te la pedirá."
+}
+
 clave_avisos() {
   paso "Clave de avisos (para que lleguen al iPhone aunque la app esté cerrada)"
   local ruta="${LASECRE_APNS_P8:-}" puestas=("${XDG_CONFIG_HOME:-$HOME/.config}"/lasecre/apns/AuthKey_*.p8)
@@ -435,10 +505,11 @@ clave_avisos() {
     return
   fi
   if [ -z "$ruta" ] && hay_terminal; then
-    nota "Escribe la ruta del fichero AuthKey_XXXXXXXXXX.p8 que te pasaron con la invitación."
-    nota "Solo la ruta: no pegues su contenido. Intro para saltar."
+    nota "Con la invitación te pasaron un fichero AuthKey_XXXXXXXXXX.p8."
+    nota "Escribe su ruta en este ordenador. Si lo tienes en otro, escribe «pegar». Intro para saltar."
     printf '  Ruta: '
     IFS= read -r ruta </dev/tty || ruta=""
+    if [ "$ruta" = "pegar" ]; then clave_avisos_pegada; return; fi
   fi
   if [ -z "$ruta" ]; then
     nota "Saltado. Ponla cuando quieras: $SECRE setup apns --p8 <ruta>"
@@ -456,32 +527,50 @@ clave_avisos() {
   fi
 }
 
+# El contenido de una .p8 pegado a ciegas. No toca el disco ni argv: va por la entrada de `secre`.
+clave_avisos_pegada() {
+  local pem="" linea salida n=0
+  nota "Abre el fichero con un editor de texto, copia todo su contenido y pégalo aquí (no se ve)."
+  # El eco se apaga una vez para todas las líneas: entre dos `read -s` se vería parte de la clave.
+  stty -echo </dev/tty
+  trap 'stty echo </dev/tty' EXIT
+  while [ "$n" -lt 20 ]; do
+    IFS= read -r -t 120 linea </dev/tty || break
+    pem="$pem$linea
+"
+    case "$linea" in *"END PRIVATE KEY"*) break ;; esac
+    n=$((n + 1))
+  done
+  stty echo </dev/tty
+  trap - EXIT
+  if salida="$(printf '%s' "$pem" | "$SECRE" setup apns --p8-stdin 2>/dev/null)"; then
+    nota "$(printf '%s' "$salida" | detalle)"
+  else
+    nota "No la he podido poner: $(printf '%s' "$salida" | detalle)"
+    nota "Sigue sin ella y ponla luego: $SECRE setup apns --p8 <ruta>"
+  fi
+}
+
 configurar() {
   paso "Configuro la instancia"
   "$SECRE" setup dueno >/dev/null || nota "Dueño: pendiente (se fija al entrar en la web)."
   local salida
   salida="$("$SECRE" setup servicios)" \
     || falla "No he podido arrancar los servicios ($(printf '%s' "$salida" | detalle)). Mira: $SECRE doctor"
-  local url
-  url="$(SECRE_PERFIL="$LASECRE_PERFIL" PYTHONPATH="$(real "$LASECRE_DIR/actual")" \
-    "$HERMES_VENV/bin/python" -c 'from lasecre import instancia, setup
-i = instancia.leer(setup.Entorno.desde_os().raiz)
-print(i.url if i and i.url else "")' 2>/dev/null || true)"
-  paso "Listo. Abre la web de bienvenida desde tu iPhone o tu ordenador (dentro de Tailscale):"
-  if [ -n "$url" ]; then
-    printf '\n  \033[1m%s\033[0m\n\n' "$url"
-    PYTHONPATH="$(real "$LASECRE_DIR/actual")" "$HERMES_VENV/bin/python" -c 'import sys
-from lasecre.util import qr
-print(qr.texto_terminal(sys.argv[1]))' "$url" 2>/dev/null || true
-  else
-    nota "En esta máquina: http://127.0.0.1:${SECRE_PUERTO_ENLACE:-8649}/"
+}
+
+emparejar() {
+  paso "Listo. Ahora, en el iPhone"
+  nota "1. Instala Tailscale y entra con la misma cuenta que aquí."
+  nota "2. Instala La secre: $APP_IPHONE"
+  if ! hay_terminal; then   # lo lanza un agente: el código de emparejar no es para él
+    nota "3. En tu terminal, lanza '$SECRE emparejar' y escanea su QR desde la app."
+    return
   fi
-  if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open >/dev/null; then
-    xdg-open "http://127.0.0.1:${SECRE_PUERTO_ENLACE:-8649}/" >/dev/null 2>&1 || true
-  elif [ "$SO" = "Darwin" ] && [ -z "${SSH_CONNECTION:-}" ] && hay_terminal; then
-    open "http://127.0.0.1:${SECRE_PUERTO_ENLACE:-8649}/" >/dev/null 2>&1 || true
-  fi
-  nota "Para comprobarlo todo: $SECRE doctor"
+  nota "3. Ábrela, toca «Escanear el QR» y apunta a este:"
+  printf '\n'
+  "$SECRE" emparejar || nota "No he podido hacer el QR. Vuelve a probar con: $SECRE emparejar"
+  nota "Si algo no va: $SECRE doctor"
 }
 
 configurar_actualizar() {
@@ -503,7 +592,10 @@ main() {
   instalar_orden
   clave_avisos
   configurar_actualizar
+  publicar_en_tailnet
   configurar
+  clave_composio
+  emparejar
 }
 
 main "$@"

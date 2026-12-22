@@ -183,11 +183,15 @@ def _http(metodo: str, url: str, cabeceras: dict, cuerpo: bytes | None, timeout:
 
 
 def _lanzar(orden: list[str], entorno: dict, log: Path) -> int:
-    """Lanza un proceso suelto (sin TTY) con su salida a `log`; devuelve el pid."""
+    """Lanza un proceso suelto (sin TTY) con su salida a `log`; devuelve el pid.
+
+    Sin TTY, Python guarda lo que imprime hasta llenar el buffer: Hermes enseña el código de
+    ChatGPT y se queda esperando, así que sin `PYTHONUNBUFFERED` el código no llega nunca al log.
+    """
     log.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
-        p = subprocess.Popen(orden, env={**os.environ, **entorno}, stdin=subprocess.DEVNULL,
+        p = subprocess.Popen(orden, env={**os.environ, "PYTHONUNBUFFERED": "1", **entorno}, stdin=subprocess.DEVNULL,
                              stdout=fd, stderr=subprocess.STDOUT, start_new_session=True)
     finally:
         os.close(fd)
@@ -782,8 +786,19 @@ def comprobar_composio(ent: Entorno, clave: str) -> tuple[bool | None, str]:
     return None, f"No pude hablar con Composio (HTTP {estado})" if estado else "No pude hablar con Composio"
 
 
-_ACCION_CLAVE_COMPOSIO = {"tipo": "enlace", "url": "https://platform.composio.dev",
-                          "texto": "Copia tu clave de API de Composio"}
+# Directo a sus claves: la portada (platform.composio.dev) enseña otro producto, sin ellas o con
+# una que no vale aquí. Pasa por el login y vuelve.
+COMPOSIO_CLAVES = "https://dashboard.composio.dev/~/project/settings/api-keys"
+SOLO_LEE = "Esa clave solo deja leer. Crea otra en Composio y marca «Write All»"
+_ACCION_CLAVE_COMPOSIO = {"tipo": "enlace", "url": COMPOSIO_CLAVES,
+                          "texto": "Crea una clave de API en Composio, con «Write All» marcado"}
+
+
+def composio_solo_lee(ent: Entorno, clave: str) -> bool:
+    """Composio crea las claves de solo lectura si no se marca «Write All». Mira el permiso antes
+    que el cuerpo, así que con uno vacío contesta 403 (sin permiso) o 400 (con él) y no crea nada."""
+    return any(_composio(ent, "POST", ruta, clave, {})[0] == 403 for ruta in (
+        "/api/v3.1/auth_configs", "/api/v3.1/connected_accounts/link", "/api/v3.1/tools/execute/GMAIL_FETCH_EMAILS"))
 
 
 def composio(ent: Entorno, clave: str | None = None) -> dict:
@@ -794,6 +809,8 @@ def composio(ent: Entorno, clave: str | None = None) -> dict:
     valida, detalle = comprobar_composio(ent, clave)
     if not valida:
         return _paso("composio", "error", detalle)
+    if nueva and composio_solo_lee(ent, clave):
+        return _paso("composio", "error", SOLO_LEE)
     if nueva:
         try:
             poner_env(ent.env, "COMPOSIO_API_KEY", clave)

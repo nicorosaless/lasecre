@@ -1,5 +1,6 @@
 import type { DispositivoEmparejado, MaquinaApi } from "../api/tipos";
 import { diasEntre, fechaLarga, hace, hora, leerFecha } from "./adaptar";
+import { textoPorArreglar } from "./caidas";
 import { faseConexion, type FaseConexion, type LineaConexion } from "./faseConexion";
 
 /**
@@ -121,8 +122,7 @@ export function versionApp(version: string | null | undefined, build: string | n
 
 function textoConexiones(n: number | null): Pick<FilaConfig, "sub" | "aviso"> {
   if (n === null) return { sub: undefined, aviso: false };
-  if (n === 0) return { sub: "Todo en orden", aviso: false };
-  return { sub: n === 1 ? "1 necesita que hagas algo" : `${n} necesitan que hagas algo`, aviso: true };
+  return { sub: textoPorArreglar(n), aviso: n > 0 };
 }
 
 export function seccionesConfig(o: {

@@ -22,6 +22,7 @@ pruebas/ota-local/**
 tests/**
 pyproject.toml
 .gitignore
+.gitleaksignore
 scripts/instalar.sh
 scripts/secre-enlace-t3
 scripts/secre-cdp.mjs

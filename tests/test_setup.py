@@ -52,6 +52,7 @@ class Composio:
     llamadas: list = field(default_factory=list)
     # Lo que contestan los proveedores de modelos: URL → (estado, JSON). Sin entrada, sin red.
     modelos: dict = field(default_factory=dict)
+    solo_lee: bool = False      # una clave creada sin marcar «Write All»
 
     def __call__(self, metodo, url, cabeceras, cuerpo, timeout):
         self.llamadas.append((metodo, url, cabeceras, json.loads(cuerpo) if cuerpo else None))
@@ -60,6 +61,10 @@ class Composio:
         if cabeceras.get("x-api-key") != self.clave:
             return 401, {"error": {"message": "invalid api key"}}
         ruta = url.split("://", 1)[1].split("/", 1)[1]
+        if metodo == "POST" and self.solo_lee:      # como el de verdad: el permiso, antes que el cuerpo
+            return 403, {"error": {"slug": "APIKey_InsufficientPermissions", "status": 403}}
+        if metodo == "POST" and json.loads(cuerpo) == {}:
+            return 400, {"error": {"slug": "HTTP_BadRequest", "status": 400}}
         if metodo == "GET" and ruta.startswith("api/v3.1/auth_configs"):
             items = self.configs
             if "toolkit_slug=" in ruta:
@@ -317,6 +322,32 @@ def test_composio_clave_mala_no_se_guarda(ent):
     assert "COMPOSIO_API_KEY" not in env_de(ent)
 
 
+def test_composio_clave_que_solo_lee_no_se_guarda_y_dice_que_marcar(ent):
+    ent.http.solo_lee = True
+    r = setup.composio(ent, CLAVE_COMPOSIO)
+    assert r["estado"] == "error" and "Write All" in r["detalle"]
+    assert not setup.leer_env(ent.env).get("COMPOSIO_API_KEY")
+
+
+def test_lanzar_deja_ver_lo_que_imprime_un_programa_que_sigue_esperando(tmp_path):
+    """Hermes imprime el código de ChatGPT y espera. Sin terminal, Python lo guardaba en el buffer
+    y el código no llegaba nunca a la app."""
+    import os
+    import signal
+    import time
+
+    log = tmp_path / "login.log"
+    pid = setup._lanzar([sys.executable, "-c", "import time; print('code: ABCD-EFGHI'); time.sleep(60)"], {}, log)
+    try:
+        limite = time.monotonic() + 10
+        while "ABCD-EFGHI" not in log.read_text() and time.monotonic() < limite:
+            time.sleep(0.05)
+        assert "ABCD-EFGHI" in log.read_text()
+    finally:
+        os.kill(pid, signal.SIGKILL)
+        os.waitpid(pid, 0)
+
+
 def test_composio_sin_clave_pide_sacarla(ent):
     r = setup.composio(ent)
     assert r["estado"] == "pendiente"
@@ -331,13 +362,13 @@ def test_apps_conecta_gmail_creando_auth_config_y_enlace(ent):
     assert r["accion_humana"] == {"tipo": "enlace", "url": "https://connect.composio.dev/link/ac_gmail",
                                   "texto": "Conecta Gmail"}
     assert r["detalle"] == "gmail: sin conectar; googlecalendar: conectado"
-    creada = [c for c in ent.http.llamadas if c[0] == "POST" and c[1].endswith("/auth_configs")]
+    creada = [c for c in ent.http.llamadas if c[0] == "POST" and c[1].endswith("/auth_configs") and c[3]]
     assert creada[0][3] == {"toolkit": {"slug": "gmail"}, "auth_config": {"type": "use_composio_managed_auth"}}
-    enlace = [c for c in ent.http.llamadas if c[1].endswith("/connected_accounts/link")][0]
+    enlace = [c for c in ent.http.llamadas if c[1].endswith("/connected_accounts/link") and c[3]][0]
     assert enlace[3] == {"auth_config_id": "ac_gmail", "user_id": "default"}
     # La segunda vez reutiliza el auth config.
     setup.apps(ent, conectar="gmail")
-    assert len([c for c in ent.http.llamadas if c[0] == "POST" and c[1].endswith("/auth_configs")]) == 1
+    assert len([c for c in ent.http.llamadas if c[0] == "POST" and c[1].endswith("/auth_configs") and c[3]]) == 1
 
 
 def test_apps_pasa_volver_a_composio_para_volver_a_la_app(ent):

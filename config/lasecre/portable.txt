@@ -70,6 +70,7 @@ plugin/lasecre/__init__.py	secretaria-upc	pendiente: nombre heredado de la insta
 pruebas/e2e/Dockerfile	secretaria-upc	pendiente: nombre heredado de la instancia del autor (perfil, estado o unidades por defecto)
 pruebas/e2e/correr-dentro.sh	Europe/Madrid	pendiente: la zona sale de instancia.zona (otro agente, v1)
 pruebas/e2e/correr-dentro.sh	secretaria-upc	pendiente: nombre heredado de la instancia del autor (perfil, estado o unidades por defecto)
+pruebas/e2e/demo-dentro.sh	secretaria-upc	pendiente: dentro del contenedor de la demo, mismo árbol que correr-dentro.sh
 scripts/lasecre-renombrar.py	secretaria-upc	la herramienta que renombra la instancia vieja a lasecre
 scripts/secre-avisos-emparejar	secretaria-upc	pendiente: nombre heredado de la instancia del autor (perfil, estado o unidades por defecto)
 scripts/secre-conexiones	secretaria-upc	pendiente: nombre heredado de la instancia del autor (perfil, estado o unidades por defecto)

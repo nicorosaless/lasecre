@@ -279,7 +279,7 @@ def exportar(dir_: Path) -> int:
         copiar(obra, rutas)
         print(f"{len(rutas) + 2} ficheros de {head} en {obra}", flush=True)
         fallos = []
-        if not _paso("gitleaks", ["gitleaks", "dir", str(obra), "--no-banner", "--redact",
+        if not _paso("gitleaks", ["gitleaks", "dir", ".", "--no-banner", "--redact",
                                   "--exit-code", "1", "--log-level", "warn"], obra):
             fallos.append("gitleaks")
         halladas = lista_negra(obra, patron_lista_negra(terminos_lista_negra()), permitidos())

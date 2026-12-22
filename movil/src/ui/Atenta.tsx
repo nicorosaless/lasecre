@@ -1,5 +1,5 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { AppState, Pressable, View } from "react-native";
 import { GestureDetector, useExclusiveGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import Animated, {
   cancelAnimation, Easing, ReduceMotion, useAnimatedProps, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue,
@@ -38,6 +38,11 @@ export type AtentaProps = AtentaFijaProps & {
   alArrastrar?: (activo: boolean) => void;
   /** Hacia dónde mira (-1 izquierda … 1 derecha; y: -1 arriba … 1 abajo), p. ej. el nodo que se conecta. */
   mirada?: { x: number; y: number };
+  /**
+   * No se ve (pantalla encima, cajón abierto): no anima nada y los cambios de gesto se aplican de
+   * golpe. Con la app en segundo plano o inactiva se pausa sola.
+   */
+  pausada?: boolean;
 };
 
 /** Toques seguidos para enfadarse y la ventana en la que cuentan. */
@@ -60,6 +65,27 @@ const RELOJ = { easing: Easing.linear, reduceMotion: ReduceMotion.Never };
 const ACCESORIOS = { ...motionSprings.fade, reduceMotion: ReduceMotion.Never };
 const GESTO = { ...motionSprings.gesture, reduceMotion: ReduceMotion.Never };
 const TRAZO_NACE = Easing.bezier(.42, 0, .58, 1).factory();
+/**
+ * Cuándo se mueve (rendimiento, 2026-12-20): el morph de los trazados cuesta un 13 % de CPU por
+ * cuadro, así que solo se anima al cambiar de gesto. Los gestos en bucle dan vueltas durante unos
+ * `VIVO_MS` y se quedan en su pose de partida. El reposo se queda quieto; los demás bucles
+ * (trabajando, esperándote, sin conexión) repiten una vuelta tras `PAUSA_MS` quietos.
+ */
+const VIVO_MS = 3200;
+const PAUSA_MS = 3500;
+
+function vueltasDe(bucle: number): number {
+  return bucle ? Math.max(1, Math.round(VIVO_MS / bucle)) : 0;
+}
+
+function suscribirApp(avisar: () => void) {
+  const s = AppState.addEventListener("change", avisar);
+  return () => s.remove();
+}
+/** La app está delante: con el selector de apps, el centro de control o en segundo plano, no. */
+function useAppDelante(): boolean {
+  return useSyncExternalStore(suscribirApp, () => AppState.currentState !== "background" && AppState.currentState !== "inactive");
+}
 
 function matriz(x = 0, y = 0, r = 0, sx = 1, sy = sx, cx = 50, cy = 53): Matriz {
   "worklet";
@@ -371,8 +397,13 @@ function desplazar(puntos: VectorAtenta, x: number, y: number): number[] {
   return puntos.map((n, i) => (i % 2 ? n + y : n + x));
 }
 
-function AtentaActiva({ gesto, size, cuerpo, cara, acento = cara, onPress, nace = false, interactiva = false, alTocar, alArrastrar, mirada }: AtentaProps) {
+function AtentaActiva({ gesto, size, cuerpo, cara, acento = cara, onPress, nace = false, interactiva = false, alTocar, alArrastrar, mirada, pausada = false }: AtentaProps) {
   const { periodo, duracion, label } = planAtenta(gesto);
+  const delante = useAppDelante();
+  const quieta = pausada || !delante;
+  const quietaRef = useRef(quieta);
+  const gestoRef = useRef(gesto);
+  const otraVuelta = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [capas, montar] = useState<{ actual: GestoAtenta; anterior?: GestoAtenta }>({ actual: gesto });
   const ultimoGesto = useRef(gesto);
   const pidioNacimiento = useRef(false);
@@ -404,10 +435,69 @@ function AtentaActiva({ gesto, size, cuerpo, cara, acento = cara, onPress, nace 
     montar((previas) => previas.actual === actual && previas.anterior === anterior ? { actual } : previas);
   }, []);
 
+  /* Tras las vueltas de un cambio: el reposo se queda quieto; los otros bucles dan otra vuelta al rato. */
+  const descansar = useCallback(() => {
+    if (otraVuelta.current) clearTimeout(otraVuelta.current);
+    otraVuelta.current = null;
+    const g = gestoRef.current;
+    const bucle = planAtenta(g).periodo;
+    if (quietaRef.current || !bucle || g === "reposo") return;
+    otraVuelta.current = setTimeout(() => {
+      otraVuelta.current = null;
+      if (quietaRef.current || gestoRef.current !== g) return;
+      scheduleOnUI((vuelta: number, de: GestoAtenta) => {
+        "worklet";
+        if (reproduccion.value.gesto !== de) return;
+        fase.value = 0;
+        fase.value = withTiming(vuelta, { ...RELOJ, duration: vuelta }, (fin) => {
+          if (fin) scheduleOnRN(descansar);
+        });
+      }, bucle, g);
+    }, PAUSA_MS);
+  }, [fase, reproduccion]);
+
+  /* Quieta: termina de golpe lo que esté en marcha y deja la pose de partida del gesto. */
+  const aquietar = useCallback((g: GestoAtenta) => {
+    if (otraVuelta.current) clearTimeout(otraVuelta.current);
+    otraVuelta.current = null;
+    montar((previas) => previas.anterior || previas.actual !== g ? { actual: g } : previas);
+    const { periodo: bucle, duracion: tiempo } = planAtenta(g);
+    scheduleOnUI((siguiente: GestoAtenta, reposo: number) => {
+      "worklet";
+      cancelAnimation(fase);
+      cancelAnimation(edad);
+      cancelAnimation(entrada);
+      cancelAnimation(salida);
+      cancelAnimation(relojNacimiento);
+      relojNacimiento.value = FIN_NACIMIENTO;
+      reproduccion.value = { gesto: siguiente };
+      entrada.value = 1;
+      salida.value = 0;
+      fase.value = reposo;
+      edad.value = RELOJ_ENTRADA;
+      iniciado.value = true;
+    }, g, bucle ? 0 : tiempo);
+  }, [fase, edad, entrada, salida, relojNacimiento, reproduccion, iniciado]);
+
+  useLayoutEffect(() => {
+    const antes = quietaRef.current;
+    quietaRef.current = quieta;
+    if (quieta && !antes) aquietar(gestoRef.current);
+    else if (!quieta && antes) descansar();
+  }, [quieta, aquietar, descansar]);
+
   useLayoutEffect(() => {
     const comenzarNacimiento = nace && !pidioNacimiento.current;
     const cancelarNacimiento = !nace && pidioNacimiento.current;
     pidioNacimiento.current = nace;
+    gestoRef.current = gesto;
+    if (quietaRef.current) {
+      ultimoGesto.current = gesto;
+      aquietar(gesto);
+      return;
+    }
+    if (otraVuelta.current) clearTimeout(otraVuelta.current);
+    otraVuelta.current = null;
     if (ultimoGesto.current !== gesto) {
       montar({ actual: gesto, anterior: ultimoGesto.current });
       ultimoGesto.current = gesto;
@@ -415,7 +505,7 @@ function AtentaActiva({ gesto, size, cuerpo, cara, acento = cara, onPress, nace 
       montar({ actual: gesto });
     }
     scheduleOnUI(
-      (siguiente: GestoAtenta, bucle: number, tiempo: number, nacer: boolean, abortar: boolean) => {
+      (siguiente: GestoAtenta, bucle: number, tiempo: number, nacer: boolean, abortar: boolean, vueltas: number) => {
         "worklet";
         if (abortar) relojNacimiento.value = FIN_NACIMIENTO;
         if (nacer) {
@@ -447,14 +537,20 @@ function AtentaActiva({ gesto, size, cuerpo, cara, acento = cara, onPress, nace 
         fase.value = 0;
         edad.value = 0;
         const espera = Math.max(0, nacimiento.fin - relojNacimiento.value);
-        const recorrido = withTiming(bucle || tiempo, { ...RELOJ, duration: bucle || tiempo });
-        const ciclo = bucle ? withRepeat(recorrido, -1, false, undefined, ReduceMotion.Never) : recorrido;
+        // Unas vueltas y quieta: nada de bucles infinitos (ver `VIVO_MS`).
+        const alAcabar = (fin?: boolean) => {
+          "worklet";
+          if (fin) scheduleOnRN(descansar);
+        };
+        const ciclo = bucle
+          ? withRepeat(withTiming(bucle, { ...RELOJ, duration: bucle }), vueltas, false, alAcabar, ReduceMotion.Never)
+          : withTiming(tiempo, { ...RELOJ, duration: tiempo }, alAcabar);
         fase.value = withDelay(espera, ciclo, ReduceMotion.Never);
         edad.value = withDelay(espera, withTiming(RELOJ_ENTRADA, { ...RELOJ, duration: RELOJ_ENTRADA }), ReduceMotion.Never);
       },
-      gesto, periodo, duracion, comenzarNacimiento, cancelarNacimiento,
+      gesto, periodo, duracion, comenzarNacimiento, cancelarNacimiento, vueltasDe(periodo),
     );
-  }, [gesto, periodo, duracion, nace, reproduccion, fase, edad, relojNacimiento, entrada, salida, iniciado, retirar]);
+  }, [gesto, periodo, duracion, nace, reproduccion, fase, edad, relojNacimiento, entrada, salida, iniciado, retirar, aquietar, descansar]);
 
   const viva = useDerivedValue<Muestra>(() => {
     const tNace = relojNacimiento.value;
@@ -624,7 +720,7 @@ function AtentaActiva({ gesto, size, cuerpo, cara, acento = cara, onPress, nace 
   const fueraSt = useAnimatedStyle(() => ({ transform: [{ translateX: fuera.value }, { translateY: fueraY.value }] }));
 
   useLayoutEffect(() => () => {
-    // withRepeat es infinito mientras el avatar está montado.
+    if (otraVuelta.current) clearTimeout(otraVuelta.current);
     cancelAnimation(fase);
     cancelAnimation(edad);
     cancelAnimation(relojNacimiento);

@@ -15,7 +15,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 # Sin letra delante (no cuenta «interrupción» ni «caracola»); `raco_api`,
 # «UPCommons» y `gmail_upc` sí.
-INSTITUCION = re.compile(r"(?<![a-záéíóúñ])(upc|rac[oó](?![a-záéíóúñ])|atenea|fib\b)", re.I)
+INSTITUCION = re.compile(r"(?<![a-záéíóúñ])(upc(?!oming)|rac[oó](?![a-záéíóúñ])|atenea|fib\b)", re.I)
 
 # Fecha de la foto: el martes 15 de diciembre de 2026 (rama P-2612-lasecre-nucleo).
 DEUDA: dict[str, int] = {

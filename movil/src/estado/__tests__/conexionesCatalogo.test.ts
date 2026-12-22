@@ -127,6 +127,7 @@ test("logo: sin Simple Icons, el de Composio con la inicial de respaldo; sin nad
   assert.equal(marcaDe("rara", "rara app", "http://inseguro/logo.png").tipo, "inicial");
   assert.deepEqual(inicial("  ñandú"), inicial("ñandú"));
   const i = inicial("ñandú");
+  assert.equal((inicial("El Racó") as { letra: string }).letra, "R");
   assert.equal(i.tipo === "inicial" && i.letra, "Ñ");
   assert.equal(inicial("").tipo === "inicial" && (inicial("") as { letra: string }).letra, "?");
 });

@@ -439,6 +439,14 @@ class Motor:
 
         caidas.latir(self.raiz, ahora or self.reloj())
 
+    def mantener_latido(self) -> None:
+        """Otro latido, solo si este proceso ya dio el primero: `al_volver` necesita leer
+        antes el del proceso anterior para saber cuánto estuvo apagada."""
+        from lasecre import caidas
+
+        if caidas.late_este_proceso(self.raiz):
+            caidas.latir(self.raiz, self.reloj())
+
     def al_volver(self, ahora: datetime | None = None, umbral: timedelta | None = None):
         """Al arrancar: si hubo un hueco, mira todos los triggers en el acto (sin
         que suene lo atrasado, salvo lo crítico) y emite «Mientras estaba

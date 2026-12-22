@@ -1936,7 +1936,7 @@
   },
   {
    "name": "raco_api",
-   "description": "API v2 de la FIB con la cuenta de la persona, solo GET y sin navegador. ruta relativa a https://api.fib.upc.edu/v2/ o URL completa. Privado: jo, jo/avisos (con adjunts), jo/assignatures, jo/classes (horario), jo/practiques, jo/projectes. Público: assignatures/<codi>[/guia], examens, quadrimestres/actual, aules. parametros: filtros de la query. Adjuntos con descargar_fichero; lo que no está en la API (Documentació exàmens, fòrums), con navegar_raco.",
+   "description": "API v2 de la FIB con la cuenta de la persona, solo GET y sin navegador. ruta relativa a https://api.fib.upc.edu/v2/ o URL completa. Privado: jo, jo/avisos (con adjunts), jo/assignatures, jo/classes (horario), jo/practiques, jo/projectes, jo/examens (sus próximos exámenes, con aula). Público: assignatures/<codi>[/guia], quadrimestres/actual, aules. parametros: filtros de la query. Adjuntos con descargar_fichero; lo que no está en la API (Documentació exàmens, fòrums), con navegar_raco.",
    "inputSchema": {
     "type": "object",
     "properties": {

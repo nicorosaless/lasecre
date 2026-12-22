@@ -73,7 +73,7 @@ function EspaciosContenido() {
           </View>
         ))}
       </Lista>
-      <SeccionH>De Community</SeccionH>
+      <SeccionH>De la comunidad</SeccionH>
       <Tarjeta style={{ marginBottom: 12 }}>
         <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
           <Ilus n="examen" />

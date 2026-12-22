@@ -34,7 +34,7 @@ ssh-keygen -q -t ed25519 -N "" -C lasecre-prueba -f "$T/clave"
 "$LIMPIA_REPO/scripts/lasecre-publicar" firmante "$T/clave.pub" >"$SRV/firmantes"
 mkdir -p "$T/base"
 git -C "$LIMPIA_REPO" ls-files -co --exclude-standard -z \
-  | grep -zv -E '^(movil|mac|voz|ios|docs|evals|rl|web)/' \
+  | grep -zv -E '^(movil|mac|voz|ios|docs|evals|rl|web|config/instancia)/' \
   | (cd "$LIMPIA_REPO" && xargs -0 tar -cf - --no-recursion 2>/dev/null) | tar -xf - -C "$T/base"
 # El repo de destino de los issues (aún no existe el público): en la prueba, uno inventado.
 printf '{"repo": "lasecre/lasecre"}\n' >"$T/base/config/lasecre/issues.json"
@@ -116,6 +116,9 @@ r="$(app sse-espera conexion 20 curl -fsS -X POST -H x-api-key:clave-falsa-compo
   || rojo "SSE: $r"
 r="$(app post /api/onboarding/nodos/github/conectar)"
 [ "$(echo "$r" | q codigo)" = 409 ] && ok "github sin gh en el ordenador: 409 «$(echo "$r" | q datos error)»" || rojo "github: $r"
+r="$(app post /api/onboarding/fin)"
+[ "$(echo "$r" | q codigo)" = 409 ] && ok "sin modelo no se acaba (409)" || rojo "fin sin modelo: $r"
+app put /api/onboarding/modelo "'{\"proveedor\": \"custom\", \"modelo\": \"falso\", \"api\": \"http://127.0.0.1:8599/v1\"}'" >/dev/null
 app post /api/onboarding/fin >/dev/null
 [ "$(app get /api/onboarding | q datos hecho)" = True ] && ok "fin: hecho" || rojo "fin"
 

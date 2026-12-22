@@ -128,3 +128,18 @@ test("avisoCompat: los tres avisos de §6.6", () => {
   assert.equal(avisoCompat("actualizar_app").boton, "Actualizar ahora");
   assert.equal(avisoCompat("testflight").boton, "Abrir TestFlight");
 });
+
+test("resumenServicios: la línea de las conexiones sale de la misma lista que la fila «Conexiones»", () => {
+  const sinProbar = leerServicios({ servicios: { secre: { estado: "bien" }, modelo: { estado: "bien" }, conexiones: { estado: "desconocido", detalle: "Sin probar todavía" } } })!;
+  const enOrden = resumenServicios(sinProbar, AHORA, 0);
+  assert.deepEqual(enOrden.filas.at(-1), { id: "conexiones", nombre: "Las conexiones", tono: "bien", detalle: "Todo en orden" });
+  assert.equal(enOrden.titulo, "Todo en marcha");
+  assert.equal(enOrden.reconectable, false);
+  const una = resumenServicios(sinProbar, AHORA, 1);
+  assert.deepEqual(una.filas.at(-1), { id: "conexiones", nombre: "Las conexiones", tono: "aviso", detalle: "1 necesita que hagas algo" });
+  // sin la lista, lo que diga el ordenador
+  assert.equal(resumenServicios(sinProbar, AHORA, null).filas.at(-1)?.detalle, "Sin probar todavía");
+  // una caída de verdad manda
+  const mal = leerServicios({ servicios: { conexiones: { estado: "mal", detalle: "El correo no responde" } } })!;
+  assert.equal(resumenServicios(mal, AHORA, 0).filas[0]?.tono, "mal");
+});

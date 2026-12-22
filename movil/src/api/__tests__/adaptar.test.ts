@@ -59,7 +59,7 @@ function msg(p: Partial<ItemMensaje>): ItemMensaje {
 }
 
 function vista(items: VistaChat["items"], extra: Partial<VistaChat> = {}): VistaChat {
-  return { items, escribiendo: false, estado: null, esperando: false, barras: [], ultimoSeq: 0, primerSeq: null, ...extra };
+  return { items, escribiendo: false, estado: null, esperando: false, barras: [], ultimoSeq: 0, primerSeq: null, hayAnteriores: false, ...extra };
 }
 
 test("etiquetaDia: hoy, ayer y fecha entera", () => {

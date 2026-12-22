@@ -19,10 +19,11 @@ function Punto({ tono }: { tono: Tono }) {
   return <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color, marginTop: 7 }} />;
 }
 
-export function EstadoOrdenadorVista({ e, ahora }: { e: EstadoOrdenador; ahora: Date }) {
+/** `porArreglar`: la lista de conexiones, la misma que la fila «Conexiones» (`null` si no se tiene). */
+export function EstadoOrdenadorVista({ e, ahora, porArreglar = null }: { e: EstadoOrdenador; ahora: Date; porArreglar?: number | null }) {
   const t = useTema();
   if (!e.servicios) return null;
-  const r = resumenServicios(e.servicios, ahora);
+  const r = resumenServicios(e.servicios, ahora, porArreglar);
   return (
     <Animated.View layout={LinearTransition.springify().damping(MUELLE.suave.damping).stiffness(MUELLE.suave.stiffness)}>
       <Tarjeta style={{ paddingVertical: 14, paddingHorizontal: 16, marginTop: 10, gap: 10 }}>

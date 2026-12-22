@@ -1,6 +1,10 @@
 import { useNavigation, type NavigationProp } from "@react-navigation/native";
 
 import type { IdAprobacion } from "./datos/demo";
+import type { EscenaOnboarding } from "./datos/onboardingDemo";
+
+/** Lo de antes de emparejar, en la demo: desde qué estado se abre. */
+export type EscenaEntrada = "inicio" | "escaner" | "sin_permiso" | "codigo" | "sin_red" | "caducado";
 
 export type Rutas = {
   Principal: undefined;
@@ -10,11 +14,13 @@ export type Rutas = {
   /** el sitio único de lo de la app (engranaje del cajón) */
   Configuracion: undefined;
   Dispositivos: undefined;
-  /** «Cómo funciona Naru»: los pasos 1–4 de la bienvenida */
+  /** «Cómo funciona la secre», en una pantalla */
   Bienvenida: undefined;
   Demo: undefined;
-  /** quiz de 5 preguntas tras emparejar y «Esta semana» (`pantallas/Onboarding.tsx`) */
-  Onboarding: undefined;
+  /** bienvenida, escáner y emparejar con datos de demostración; en real van fuera del navegador (`App`) */
+  Entrada: { escena: EscenaEntrada };
+  /** el modelo y las herramientas tras emparejar (`pantallas/onboarding/`); `escena`, solo en la demo */
+  Onboarding: { escena?: EscenaOnboarding } | undefined;
   /** la versión de tu ordenador, buscar, instalar y el canal (`pantallas/Actualizar.tsx`, contratos §6) */
   Actualizar: undefined;
   /** «Informar de un fallo»: los borradores de issue de tu ordenador (`pantallas/Informes.tsx`, contratos §7) */

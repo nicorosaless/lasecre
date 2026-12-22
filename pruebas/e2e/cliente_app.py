@@ -116,7 +116,8 @@ def pasada_aprobacion(a, token, eventos: list) -> None:
     ident = tarjeta["payload"].get("solicitud_id") or ""
     print(f"      tarjeta: {tarjeta['payload'].get('texto', '')[:100]!r}")
     ver(tarjeta["payload"].get("irreversible") is True, "la tarjeta es irreversible (10 s)")
-    estado, r = pedir(a.base, "POST", f"/api/aprobaciones/{ident}", token, {"decision": "aprobar"})
+    estado, r = pedir(a.base, "POST", f"/api/aprobaciones/{ident}", token,
+                      {"decision": "aprobar", "confirmacion": ident})
     ver(estado == 202 and r.get("estado") == "pendiente_deshacer",
         f"aprobar → {estado} {r.get('estado')} ({r.get('segundos')} s para deshacer)")
     estado, r = pedir(a.base, "POST", f"/api/aprobaciones/{ident}/deshacer", token, {})
@@ -124,7 +125,8 @@ def pasada_aprobacion(a, token, eventos: list) -> None:
     time.sleep(11)  # más que la ventana: si no se deshizo, ya se habría ejecutado
     ver(ejecutadas(a.composio, slug) == 0, "deshecha: el Composio falso no creó nada")
     ver(not any(t == "final" for t, _ in eventos[desde:]), "deshecha: el turno sigue esperando")
-    estado, r = pedir(a.base, "POST", f"/api/aprobaciones/{ident}", token, {"decision": "aprobar"})
+    estado, r = pedir(a.base, "POST", f"/api/aprobaciones/{ident}", token,
+                      {"decision": "aprobar", "confirmacion": ident})
     ver(estado == 202 and r.get("estado") == "pendiente_deshacer", f"aprobar otra vez → {estado}")
     final = esperar(eventos, desde, lambda t, d: t == "final", a.espera)
     ver(final is not None, f"final tras el sí en {time.monotonic() - t0:.1f} s")
@@ -132,7 +134,8 @@ def pasada_aprobacion(a, token, eventos: list) -> None:
     print(f"      final: {texto[:160]!r}")
     ver("Evento creado" in texto, "el final dice que creó el evento")
     ver(ejecutadas(a.composio, slug) == 1, "el Composio falso lo creó una sola vez")
-    estado, r = pedir(a.base, "POST", f"/api/aprobaciones/{ident}", token, {"decision": "aprobar"})
+    estado, r = pedir(a.base, "POST", f"/api/aprobaciones/{ident}", token,
+                      {"decision": "aprobar", "confirmacion": ident})
     ver(estado == 200 and r.get("repetida") is True, f"aprobar ya ejecutada → repetida ({estado})")
 
 

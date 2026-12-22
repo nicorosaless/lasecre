@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Tailscale recién instalado: sin sesión y con un tailnet que aún no tiene HTTPS. Como el de
+# verdad (1.104), el enlace de `up` sale por la salida de errores y las dos órdenes esperan a
+# que la persona lo abra (aquí, a que exista un fichero). Con sesión, es pruebas/e2e/falso_tailscale.
+D=/tmp/falso-ts; mkdir -p "$D"; export NARU_E2E_DIR="$D"
+espera() { for _ in $(seq 1 600); do [ -e "$D/$1" ] && return 0; sleep 0.1; done; exit 1; }
+case "$1" in
+  up)
+    case "$*" in *--help*) echo "  --qr, --qr=false"; exit 0 ;; esac
+    [ -e "$D/sesion" ] || { printf '\nTo authenticate, visit:\n\n\thttps://login.tailscale.com/a/prueba\n\n' >&2; espera sesion; echo "Success." >&2; }
+    exit 0 ;;
+  set) exit 0 ;;
+  status) [ -e "$D/sesion" ] || { [ "$2" = --json ] && echo '{"BackendState": "NeedsLogin"}'; exit 1; } ;;
+  serve)
+    if [ "$2" != status ] && [ ! -e "$D/https" ]; then
+      printf 'Serve is not enabled on your tailnet.\nTo enable, visit:\n\n\thttps://login.tailscale.com/f/serve?node=prueba\n\n'
+      espera https
+    fi ;;
+esac
+exec python3 /srv/falso_tailscale "$@"

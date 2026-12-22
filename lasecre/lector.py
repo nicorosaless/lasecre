@@ -22,6 +22,11 @@ la persona conecta Gmail o Calendar. Una pasada:
    esperan algo de la persona; cuando dejan de esperarlo, se resuelven. Si algo cambió,
    avisa a la app (`bandeja_avisos.avisar_cambio`).
 
+5. Después, lo que lean los módulos (`Modulo.lector`) y lo que la secre dice por su cuenta
+   (`lasecre.presentacion`): lo que ha encontrado la primera vez, el resumen de las 8:00 y el
+   aviso de cada plazo. Con la proactividad encendida, un correo nuevo que pide respuesta entra
+   en la Bandeja por el repartidor, que decide si suena; la primera pasada nunca suena.
+
 Solo lee: nunca envía, borra ni marca nada. Imprime una línea de JSON y sale con 0 aunque
 una fuente falle (va en `fallos` y su cursor no avanza): un 1 dejaría la unidad `failed`.
 """
@@ -178,8 +183,8 @@ def _resuelto(clave: str):
                           estado="resuelto")
 
 
-def a_la_bandeja(raiz: Path, estado: fr.Estado, firmas: dict[str, str], ahora: datetime) -> int:
-    """Registra en el libro de la Bandeja lo nuevo o cambiado y resuelve lo que ya no
+def a_la_bandeja(raiz: Path, estado: fr.Estado, firmas: dict[str, str], ahora: datetime, emitir=None) -> int:
+    """Con `emitir` (`Repartidor.emitir`), lo nuevo puede sonar; lo que solo cambia, no. Registra en el libro de la Bandeja lo nuevo o cambiado y resuelve lo que ya no
     espera nada. `firmas` (lo que ya está, por frente) se actualiza en sitio. Cuántos tocó."""
     from lasecre import eventos
 
@@ -189,7 +194,10 @@ def a_la_bandeja(raiz: Path, estado: fr.Estado, firmas: dict[str, str], ahora: d
         if _para_la_bandeja(f, ahora):
             firma = _firma(f)
             if firmas.get(clave) != firma:
-                libro.registrar(_evento(f), ahora)
+                if emitir is not None and clave not in firmas:
+                    emitir(_evento(f))
+                else:
+                    libro.registrar(_evento(f), ahora)
                 firmas[clave] = firma
                 tocados += 1
         elif clave in firmas:
@@ -215,7 +223,7 @@ def _leer_estado(raiz: Path) -> dict:
 
 
 def pasada(raiz: Path, fuentes: Fuentes | None, ahora: datetime, extractor=None,
-           presupuesto: int = fr.PRESUPUESTO_N1, presupuesto_dia: int = fr.PRESUPUESTO_DIA) -> dict:
+           presupuesto: int = fr.PRESUPUESTO_N1, presupuesto_dia: int = fr.PRESUPUESTO_DIA, emitir=None) -> dict:
     raiz = Path(raiz)
     if fuentes is None:
         return {"ok": True, "estado": "sin_conexiones"}
@@ -235,7 +243,7 @@ def pasada(raiz: Path, fuentes: Fuentes | None, ahora: datetime, extractor=None,
 
     propio = _leer_estado(raiz)
     firmas = dict(propio.get("bandeja") or {})
-    tocados = a_la_bandeja(raiz, estado, firmas, ahora)
+    tocados = a_la_bandeja(raiz, estado, firmas, ahora, emitir if propio.get("ultima") else None)
     # `toolkits`: lo que ya leyó (`setup.despertar_lector` no lo vuelve a lanzar por ellas).
     toolkits = sorted({toolkit for toolkit, cuenta in cuentas if toolkit in (GMAIL, CALENDAR) and cuenta})
     fr.escribir_privado(raiz / ESTADO, json.dumps({"version": 1, "ultima": ahora.isoformat(), "toolkits": toolkits,
@@ -248,6 +256,45 @@ def pasada(raiz: Path, fuentes: Fuentes | None, ahora: datetime, extractor=None,
         bandeja_avisos.avisar_cambio(raiz, "avisos" if tocados else "plazos")
     return {"ok": True, "estado": "leido", "cuentas": [a.nombre for a in lista], "bandeja": tocados,
             "fallos": i["fallos"], "informe": i}
+
+
+def de_modulos(raiz: Path, ahora: datetime) -> dict[str, dict]:
+    """La pasada de cada módulo que tiene algo conectado. Uno que falla no para a los demás."""
+    from lasecre import modulo
+
+    salida: dict[str, dict] = {}
+    for m in modulo.MODULOS.values():
+        if m.lector is None:
+            continue
+        try:
+            informe = m.lector(raiz, ahora)
+        except Exception as fallo:  # noqa: BLE001
+            informe = {"errores": {m.nombre: type(fallo).__name__}}
+        if informe is not None:
+            salida[m.nombre] = informe
+    return salida
+
+
+def entera(raiz: Path, fuentes: Fuentes | None, ahora: datetime, extractor=None, *,
+           presupuesto: int = fr.PRESUPUESTO_N1, presupuesto_dia: int = fr.PRESUPUESTO_DIA,
+           repartidor=None) -> dict:
+    """Lo conectado, los módulos y lo que la secre dice por su cuenta."""
+    from lasecre import presentacion
+
+    if repartidor is None:
+        from lasecre import avisos
+
+        repartidor = avisos.Repartidor(raiz)
+    r = pasada(raiz, fuentes, ahora, extractor, presupuesto, presupuesto_dia,
+               emitir=repartidor.emitir if presentacion.activa(raiz) else None)
+    modulos = de_modulos(raiz, ahora)
+    if modulos:
+        r["modulos"] = {n: {k: i[k] for k in ("leidas", "sin_sesion", "errores", "entregas") if k in i}
+                        for n, i in modulos.items()}
+    mal = r["estado"] == "sin_respuesta" or r.get("fallos") or any(
+        i.get("errores") or i.get("sin_sesion") for i in modulos.values())
+    dicho = presentacion.tras_leer(raiz, ahora, repartidor.emitir, leido=not mal)
+    return {**r, "dicho": dicho} if dicho else r
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -270,8 +317,8 @@ def main(argv: list[str] | None = None) -> int:
         modelo = modelo_fondo.para_el_lector(inst, env, solo_local=instancia.solo_local(ent.raiz))
         if modelo is not None:
             extractor = fr.ExtractorLLM(modelo_fondo.resumir(modelo, esfuerzo="low"))
-    r = pasada(ent.raiz, fuentes_reales(env), datetime.now(timezone.utc), extractor,
-               a.presupuesto, a.presupuesto_dia)
+    r = entera(ent.raiz, fuentes_reales(env), datetime.now(timezone.utc), extractor,
+               presupuesto=a.presupuesto, presupuesto_dia=a.presupuesto_dia)
     if "informe" in r:
         i = r.pop("informe")
         r["resumen"] = {k: i[k] for k in ("nuevas", "n0", "n1_enviados", "n1_tokens", "n1_pendientes")}

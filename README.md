@@ -11,38 +11,40 @@ Está hecha sobre [Hermes Agent](https://github.com/NousResearch/hermes-agent).
 
 ## Qué necesitas
 
-- Un ordenador con Linux (con systemd) o macOS que esté siempre encendido. Ahí vive la secre.
-- [Tailscale](https://tailscale.com), para que el iPhone llegue al ordenador
-  sin abrirlo a internet. En Linux, el instalador lo pone si falta. En un Mac,
-  instala antes [la app de Tailscale](https://tailscale.com/download/mac) y
-  entra con tu cuenta.
-- Un iPhone con la app La secre: instálala desde
-  [TestFlight](https://testflight.apple.com/join/sJ5nQHCr).
-- El modelo: tu cuenta de ChatGPT, o una clave de API de un proveedor
-  (Anthropic, Gemini, OpenRouter, OpenAI, DeepSeek…).
-- Para el correo y el calendario, una cuenta propia en
-  [Composio](https://platform.composio.dev) y su clave de API. La secre se
-  conecta a Gmail y a Google Calendar a través de tu proyecto de Composio; sin
-  esa clave, todo lo demás funciona, pero no lee tu correo ni tu agenda.
+- Un servidor con Linux (Ubuntu, Debian o Fedora, con systemd) que esté siempre
+  encendido. Vale un VPS, y puedes entrar como `root`. También funciona en un Mac.
+- Un iPhone con dos apps: [Tailscale](https://apps.apple.com/app/tailscale/id1470499037)
+  y La secre, desde [TestFlight](https://testflight.apple.com/join/sJ5nQHCr).
+  Tailscale conecta el iPhone con tu servidor sin abrirlo a internet. Entra con
+  una cuenta personal: con la de la uni compartirías red con toda su gente.
+- Con qué piensa: tu cuenta de ChatGPT, una API key (Claude, Gemini u
+  OpenRouter) o un modelo local. La suscripción de Claude no sirve: Anthropic
+  no permite usarla en otras apps.
+- Para que lea tu correo y tu calendario, una cuenta tuya en
+  [Composio](https://composio.dev). Es gratis para este uso. Al crear la
+  clave, marca «Write All»: sin eso solo deja leer y no podrás conectar nada.
 
 ## Instalarla
 
-En el ordenador, ejecuta:
+1. En el servidor, ejecuta:
 
-```
-curl -fsSL https://raw.githubusercontent.com/nicorosaless/lasecre/main/scripts/instalar.sh | bash
-```
+   ```
+   curl -fsSL https://raw.githubusercontent.com/nicorosaless/lasecre/main/scripts/instalar.sh | bash
+   ```
 
-1. Si Tailscale no tiene sesión, el instalador te da un enlace para entrar.
-2. Al acabar, imprime la dirección de la web de bienvenida
-   (`https://<tu-ordenador>.<tu-tailnet>.ts.net:8469`) y un QR con ella.
-   Ábrela desde el iPhone o desde el ordenador, con Tailscale encendido.
-3. En la web eliges el modelo. Con ChatGPT te da un código para entrar con tu
-   cuenta. Con una clave de API, la web la comprueba y te sugiere los modelos
-   que da ese proveedor.
-4. Pega la clave de Composio y conecta Gmail y Calendar.
-5. Al final, la web enseña otro QR y un código corto. Escanea el QR con la
-   cámara del iPhone (o escribe el código en la app) y quedáis emparejados.
+2. Escanea con el iPhone el QR de Tailscale y entra con tu cuenta. Usa la misma
+   en la app de Tailscale. Si te da otro enlace para activar HTTPS, acéptalo.
+3. Pega tu API key de Composio, o pulsa Intro y ponla luego en la app.
+4. Abre La secre, toca «Escanear el QR» y apunta al último QR de la terminal.
+   Vale 10 minutos; `secre emparejar` te da otro.
+5. En la app, elige con qué piensa y conecta Google o Atenea. Google pregunta dos
+   veces: una por el correo y otra por el calendario.
+
+Al acabar, la secre se presenta en el chat. En unos minutos te cuenta qué plazos
+y qué correos ha encontrado. Después te manda un resumen a las 8:00 y te avisa
+24 horas antes de cada plazo.
+
+Si algo no va, `secre doctor` dice qué falla y cómo se arregla.
 
 ### Con tu agente
 
@@ -78,14 +80,13 @@ hablo desde la app La secre del iPhone, por Tailscale.
    doctor`, si el instalador avisó de que se llama así). Imprime JSON:
    resúmemelo en una lista corta, no me lo pegues. Es normal que salgan en
    rojo «modelo», «composio», «gmail», «googlecalendar» y «dispositivos»: eso
-   lo hago yo en la web de bienvenida. No lo arregles tú ni me pidas esas
-   claves. Explícame solo lo que salga mal en «servicios», «salud»,
-   «permisos», «tailscale», «serve» y «apns», y arregla lo que no necesite
-   sudo y no salga de ~/.local/share/lasecre, ~/.hermes/profiles/lasecre y
-   ~/.config/lasecre.
-7. Dame la URL de la web de bienvenida que imprime el instalador. Ahí elijo
-   el modelo, pongo mis claves y emparejo el iPhone. Cuando me la des, has
-   terminado: no sigas con `secre setup …`.
+   lo hago yo en la app. No lo arregles tú ni me pidas esas claves. Explícame
+   solo lo que salga mal en «servicios», «salud», «permisos», «tailscale»,
+   «serve» y «apns», y arregla lo que no necesite sudo y no salga de
+   ~/.local/share/lasecre, ~/.hermes/profiles/lasecre y ~/.config/lasecre.
+7. Dime que ejecute yo `secre emparejar` en mi terminal y que escanee el QR con
+   la app La secre. No lo ejecutes tú: el código vale 10 minutos y da acceso a
+   mi secre. Con eso has terminado.
 
 No me pidas claves de API ni contraseñas en el chat y no las escribas en
 ningún fichero. No abras puertos a internet ni toques el cortafuegos: todo va
@@ -93,11 +94,8 @@ por Tailscale. No cambies el código de la secre para que algo funcione;
 cuéntame el error.
 ```
 
-Puedes volver a lanzar el instalador cuando quieras; lo que ya está bien no lo
-toca. Para cambiar de modelo o de clave más tarde, vuelve a abrir la web de
-bienvenida: el paso del modelo tiene «Cambiar de modelo o de clave».
-
-Después, `secre doctor` te dice si todo está en orden.
+Puedes volver a lanzar el instalador cuando quieras: lo que ya está bien no lo
+toca.
 
 ### En un Mac
 

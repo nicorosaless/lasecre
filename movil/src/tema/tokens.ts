@@ -237,7 +237,7 @@ export function crearTema(modo: Modo, acento: AcentoId, fondo: FondoId): Tema {
 export const R = { cola: 6, baldosa: 10, campo: 16, tarjeta: 22, hoja: 24, compositor: 21 } as const;
 
 /** Tiempos (M-10). */
-export const T = { corto: 200, navegar: 320 } as const;
+export const T = { corto: 200, navegar: 240 } as const;
 
 /**
  * Muelles de la app (vuelta de fluidez, 2026-12-15): con masa 1, sin rebote visible y sensibles a
@@ -245,7 +245,8 @@ export const T = { corto: 200, navegar: 320 } as const;
  * que aparece (avisos, menús, bocadillos).
  */
 export const MUELLE = {
-  suave: { damping: 26, stiffness: 220, mass: 1 },
+  // 2026-12-20: más firme (antes 26/220, ~500 ms en asentarse; ahora ~250 ms y sin rebote)
+  suave: { damping: 38, stiffness: 400, mass: 1 },
   pop: { damping: 18, stiffness: 190, mass: 1 },
 } as const;
 

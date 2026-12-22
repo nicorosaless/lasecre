@@ -1,16 +1,18 @@
 import type { VistaRef } from "../ui/menu";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useIsFocused } from "@react-navigation/native";
 import {
   ActivityIndicator,
   AppState,
+  FlatList,
   Keyboard,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
+  type FlatListProps,
+  type ListRenderItem,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
@@ -19,7 +21,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { ItemSecreto } from "../api/chat";
 import type { AdjuntoMensaje } from "../api/tipos";
-import { hiloReal, etiquetaEstado, type PiezaHilo } from "../estado/adaptar";
+import { hiloReal, etiquetaEstado, estadoTurno } from "../estado/adaptar";
+import { aterrizar, congelar, debajoDelBorde, filasHilo, itemsReal, lectura, SIN_LEER, visiblesEn, vivasDe, type Celda, type EventoLectura, type Fila, type Item, type Lectura, type PiezaReal } from "../estado/hilo";
+import { usePestana } from "../estado/pestana";
 import { saludoDe, sugerenciasDe } from "../estado/chatVacio";
 import { idAprobacion, segundosRestantes, useAhoraDeshacer, useAprobaciones, useChat } from "../estado/chat";
 import { useDemo, type VarianteChat } from "../estado/demo";
@@ -47,21 +51,6 @@ import { useAccionesBurbuja } from "./chat/Fallo";
 import { capacidadesUI } from "../estado/capacidades";
 import { colocarTareas } from "../estado/navegadorReal";
 import { Burbuja, BurbujaNaru, Compositor, DiaSep, Escribiendo, LineaHilo, Pasos, TarjetaSecreto } from "./chat/piezas";
-
-/* Un elemento del hilo. `b` son burbujas; tarjetas y líneas del sistema cuentan como turno de Naru. */
-type Item =
-  | { k: "dia"; t: string }
-  | { k: "b"; yo: boolean; t: string; id: string; vivo?: boolean; adj?: AdjuntoMensaje[]; seq?: number }
-  | { k: "escribiendo" }
-  | { k: "otro"; id: string; nodo: ReactNode };
-
-function quien(x: Item | undefined): "yo" | "naru" | "dia" | null {
-  if (!x) return null;
-  if (x.k === "dia") return "dia";
-  if (x.k === "b") return x.yo ? "yo" : "naru";
-  if (x.k === "otro" && (x.id === "noenv" || x.id.startsWith("noenv-"))) return "yo";
-  return "naru";
-}
 
 /** La fila en cuenta atrás: la única que lee el reloj de Deshacer (I7). */
 function FilaEnCuenta({ id }: { id: string }) {
@@ -251,28 +240,35 @@ function ChatVacio({ arriba, abajo }: { arriba: number; abajo: number }) {
   );
 }
 
-function itemsReal(piezas: PiezaHilo[]): Item[] {
-  const o = (id: string, nodo: ReactNode): Item => ({ k: "otro", id, nodo });
-  const items: Item[] = piezas.map((p): Item => {
-    switch (p.k) {
-      case "dia":
-      case "escribiendo":
-        return p;
-      case "b":
-        return { k: "b", id: p.id, yo: p.yo, t: p.t, vivo: p.vivo, adj: p.adj, seq: p.seq };
-      case "envio":
-        return o(`noenv-${p.id}`, <EnvioReal envio={p.envio} />);
-      case "aprobacion":
-        return o(`ap-${p.id}`, <FilaAprobacion id={p.id} />);
-      case "secreto":
-        return o(`sec-${p.item.id}`, <SecretoReal item={p.item} />);
-      case "opciones":
-        return o(p.id, <OpcionesReal opciones={p.opciones} />);
-      case "nota":
-        return o(p.id, <LineaHilo icono={p.tipo === "aviso" ? "bell" : "info"} titulo={p.texto} />);
-    }
-  });
-  return items;
+/** Mi último mensaje sin respuesta: el turno murió sin `final` (la caja no contestó). */
+function SinRespuesta({ texto, adj }: { texto: string; adj?: AdjuntoMensaje[] }) {
+  const t = useTema();
+  const { enviar } = useAccionesChatReal();
+  return (
+    <View accessibilityLiveRegion="polite" style={{ alignSelf: "flex-end", flexDirection: "row", gap: 6, alignItems: "center", marginTop: -8 }}>
+      <Icono n="alert" size={16} color={t.hot} />
+      <Text style={[F.nota, { color: t.hot }]}>No he recibido respuesta</Text>
+      <Enlace onPress={() => void enviar(texto, adj ?? [])}>Reintentar</Enlace>
+    </View>
+  );
+}
+
+/** Lo que no es burbuja en el modo real, a partir de sus datos (la fila no lleva JSX). */
+function PiezaRealVista({ p }: { p: PiezaReal }) {
+  switch (p.k) {
+    case "envio":
+      return <EnvioReal envio={p.envio} />;
+    case "sin_respuesta":
+      return <SinRespuesta texto={p.texto} adj={p.adj} />;
+    case "aprobacion":
+      return <FilaAprobacion id={p.id} />;
+    case "secreto":
+      return <SecretoReal item={p.item} />;
+    case "opciones":
+      return <OpcionesReal opciones={p.opciones} />;
+    case "nota":
+      return <LineaHilo icono={p.tipo === "aviso" ? "bell" : "info"} titulo={p.texto} />;
+  }
 }
 
 /**
@@ -403,13 +399,6 @@ function itemsDe(variante: VarianteChat, extras: { id: number; quien: "yo" | "na
   return base;
 }
 
-function mismoItem(a: Item, b: Item): boolean {
-  if (a.k === "b" && b.k === "b") return a.id === b.id && a.t === b.t && a.yo === b.yo && a.vivo === b.vivo && a.adj === b.adj && a.seq === b.seq;
-  if (a.k === "dia" && b.k === "dia") return a.t === b.t;
-  if (a.k === "otro" && b.k === "otro") return a.id === b.id && a.nodo === b.nodo;
-  return a.k === b.k;
-}
-
 /** Una burbuja con su pulsación larga (copiar, seleccionar, «Esto falló») y lo que va debajo. */
 function BurbujaHilo({ it, cont }: { it: Extract<Item, { k: "b" }>; cont: boolean }) {
   const { mantener, debajo } = useAccionesBurbuja(it.t, it.yo ? undefined : it.seq, !it.yo);
@@ -444,20 +433,52 @@ function AdjuntosNaru({ adj, seq }: { adj: AdjuntoMensaje[]; seq: number | undef
 
 /** Una fila del hilo. Memorizada: el reloj, el teclado o el scroll no repintan todo el hilo (I7). */
 const FilaHilo = memo(
-  function FilaHilo({ it, mt, cont, contTyping, medir }: { it: Item; mt: number; cont: boolean; contTyping: boolean; medir: (it: Item, y: number, h: number) => void }) {
-    const mide = it.k === "b" || (it.k === "otro" && it.id.startsWith("tarea-"));
+  function FilaHilo({ fila }: { fila: Fila }) {
+    const { it, mt, cont, contTyping } = fila;
     return (
-      <View style={{ marginTop: mt }} onLayout={mide ? (e) => medir(it, e.nativeEvent.layout.y, e.nativeEvent.layout.height) : undefined}>
+      <View style={{ marginTop: mt }}>
         {it.k === "dia" ? <DiaSep texto={it.t} /> : null}
         {it.k === "b" && it.adj ? !it.yo && !it.t ? <AdjuntosNaru adj={it.adj} seq={it.seq} /> : <AdjuntosMensaje adj={it.adj} yo={it.yo} /> : null}
         {it.k === "b" && (it.t || !it.adj) ? <BurbujaHilo it={it} cont={cont} /> : null}
         {it.k === "escribiendo" ? <Escribiendo cont={contTyping} /> : null}
+        {it.k === "pieza" ? <PiezaRealVista p={it.p} /> : null}
         {it.k === "otro" ? it.nodo : null}
       </View>
     );
   },
-  (p, q) => p.mt === q.mt && p.cont === q.cont && p.contTyping === q.contTyping && p.medir === q.medir && mismoItem(p.it, q.it),
+  (p, q) => p.fila === q.fila,
 );
+
+/* Cada celda de la lista dice dónde ha quedado (para la píldora y las miniaturas). */
+const MedirCelda = createContext<((clave: string, y: number, h: number) => void) | null>(null);
+
+type PropsCelda = React.ComponentProps<NonNullable<FlatListProps<Fila>["CellRendererComponent"]>>;
+
+function CeldaHilo({ cellKey, onLayout, children, style, onFocusCapture }: PropsCelda) {
+  const medir = useContext(MedirCelda);
+  return (
+    <View
+      style={style}
+      onFocusCapture={onFocusCapture}
+      onLayout={(e) => {
+        onLayout?.(e);
+        medir?.(cellKey, e.nativeEvent.layout.y, e.nativeEvent.layout.height);
+      }}
+    >
+      {children}
+    </View>
+  );
+}
+
+const claveFila = (f: Fila) => f.key;
+const pintarFila: ListRenderItem<Fila> = ({ item }) => <FilaHilo fila={item} />;
+/* Lista invertida: lo nuevo entra abajo (índice 0).
+   - Abajo (a menos de 40 pt): la respuesta que crece se queda a la vista y lo que llega, también.
+   - Tras arrastrar hacia arriba: lo que lees no se mueve. El ancla es la fila 1, no la 0: si lees
+     dentro de la respuesta que aún se escribe (la 0), ella no se mueve por abajo y no serviría.
+   Solo cambia al cruzar esa raya por un gesto, no a cada fotograma. */
+const SEGUIR = { minIndexForVisible: 0, autoscrollToTopThreshold: 40 } as const;
+const QUIETO = { minIndexForVisible: 1 } as const;
 
 export function ChatPantalla({ activa }: { activa: boolean }) {
   const t = useTema();
@@ -499,7 +520,6 @@ export function ChatPantalla({ activa }: { activa: boolean }) {
   const anadirAdjunto = adj.anadir;
   const alImagen = useCallback((e: Parameters<typeof anadirAdjunto>[0][number]) => anadirAdjunto([e]), [anadirAdjunto]);
   const pegar = usePegar({ activo: real && activa && enfocada, texto: textoComp, alTexto, alImagen });
-  const cajas = useRef(new Map<string, { y: number; h: number }>());
   useEffect(() => setIndiceNav(0), [nav.revision]);
   const items = useMemo(
     () =>
@@ -541,127 +561,183 @@ export function ChatPantalla({ activa }: { activa: boolean }) {
   const altoMaxMazo = H - (ins.top + CROMO.cabecera) - abajoMazo - subida - 8;
   const relleno = abajoMazo + mazo + 24 + subida;
 
-  /* hilo: abre en el último mensaje (M-11) y cuenta los que quedan debajo */
-  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const ys = useRef(new Map<string, number>());
-  const [debajo, setDebajo] = useState(0);
-  const vista = useRef({ y: 0, h: 0, c: 0 });
-  const contar = useCallback(() => {
-    const { y, h } = vista.current;
-    if (!h) return;
-    const limite = y + h - relleno;
-    let n = 0;
-    for (const it of items) if (it.k === "b" && (ys.current.get(it.id) ?? 0) > limite) n++;
-    setDebajo(n);
-    const v = new Set<string>();
-    for (const [id, c] of cajas.current) if (c.y + c.h > y && c.y < y + h) v.add(id);
-    setVisibles((prev) => (prev.size === v.size && [...v].every((x) => prev.has(x)) ? prev : v));
-  }, [items, relleno]);
-  /* medidas de cada fila: una función fija, así las filas memorizadas no se vuelven a pintar */
-  const contarUltimo = useRef(contar);
-  contarUltimo.current = contar;
-  const medir = useCallback((it: Item, y: number, h: number) => {
-    if (it.k === "b") ys.current.set(it.id, y);
-    else if (it.k === "otro") {
-      cajas.current.set(it.id, { y, h });
-      contarUltimo.current();
-    }
+  /* hilo: lista invertida (`estado/hilo.ts`). Abre en el último mensaje (M-11) sin medir nada,
+     se queda abajo mientras crece la respuesta y cuenta las burbujas que acaban bajo el borde */
+  const lista = useRef<FlatList<Fila>>(null);
+  const filasPrevias = useRef<ReadonlyMap<string, Fila>>(new Map());
+  const crudas = useMemo(() => {
+    const f = filasHilo(items, filasPrevias.current);
+    filasPrevias.current = new Map(f.map((x) => [x.key, x]));
+    return f;
+  }, [items]);
+  /* se ha ido hacia arriba con el dedo (y no ha vuelto abajo): lo que ve no se mueve */
+  const lect = useRef<Lectura>(SIN_LEER);
+  const [leyendo, setLeyendo] = useState(false);
+  const gesto = useCallback((e: EventoLectura) => {
+    lect.current = lectura(lect.current, e);
+    setLeyendo(lect.current.leyendo);
   }, []);
-  const alFinal = useRef(true);
-  useEffect(() => {
-    alFinal.current = true;
-    requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: false }));
-  }, [variante, version, nav.revision]);
-  /* seguir abajo: animado y como mucho una vez por fotograma (el texto que se revela crece línea a línea) */
-  const siguiendo = useRef(0);
-  const seguir = useCallback(() => {
-    if (siguiendo.current) return;
-    siguiendo.current = requestAnimationFrame(() => {
-      siguiendo.current = 0;
-      scroll.current?.scrollToEnd({ animated: true });
+  /* lo que se escribía cuando se fue del fondo se queda como estaba (`congelar`) hasta que vuelva */
+  const filasRef = useRef<Fila[]>(crudas);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- se congela lo que se veía al empezar a leer
+  const congeladas = useMemo(() => (leyendo ? vivasDe(filasRef.current) : null), [leyendo]);
+  const { filas, ocultas } = useMemo(() => congelar(crudas, congeladas), [crudas, congeladas]);
+  filasRef.current = filas;
+  const ocultasRef = useRef(ocultas);
+  ocultasRef.current = ocultas;
+  const rellenoRef = useRef(relleno);
+  rellenoRef.current = relleno;
+  const celdas = useRef(new Map<string, Celda>());
+  const vista = useRef({ y: 0, h: 0 });
+  const [debajo, setDebajo] = useState(0);
+  /* bajando al último mensaje (la píldora, un mensaje mío): la píldora no vuelve a salir a medio camino */
+  const bajando = useRef(false);
+  /* una cuenta por fotograma como mucho: con una respuesta que crece se mueven todas las celdas */
+  const contando = useRef(0);
+  const contar = useCallback(() => {
+    if (contando.current) return;
+    contando.current = requestAnimationFrame(() => {
+      contando.current = 0;
+      const { y, h } = vista.current;
+      if (bajando.current && y <= 2) bajando.current = false;
+      setDebajo(bajando.current ? 0 : Math.max(ocultasRef.current, debajoDelBorde(filasRef.current.map((f) => f.key), celdas.current, y, rellenoRef.current)));
+      if (!h) return;
+      const v = new Set<string>();
+      for (const k of visiblesEn(filasRef.current.map((f) => f.key), celdas.current, rellenoRef.current, y, h)) if (k.startsWith("tarea-")) v.add(k);
+      setVisibles((prev) => (prev.size === v.size && [...v].every((x) => prev.has(x)) ? prev : v));
     });
   }, []);
-  useEffect(() => () => cancelAnimationFrame(siguiendo.current), []);
-  /* lo que acabo de escribir yo lleva abajo aunque estuviera leyendo arriba; lo de Naru, solo si estaba abajo */
-  const ultimo = real ? r.items.at(-1) : undefined;
-  const mioUltimo = ultimo?.clase === "mensaje" && ultimo.quien === "yo" ? ultimo.clave : undefined;
-  useEffect(() => {
-    if (chat.extras.length || chat.escribiendo || mioUltimo) seguir();
-  }, [chat.extras.length, chat.escribiendo, mioUltimo, seguir]);
-
-  /* modo real: al llegar arriba, los anteriores (una petición cada vez) */
-  const cargando = useRef(false);
-  const { cargarAnteriores, primerSeq } = r;
-  const subir = useCallback(
-    (y: number) => {
-      if (!real || y > 80 || cargando.current || primerSeq === null || primerSeq <= 1) return;
-      cargando.current = true;
-      cargarAnteriores()
-        .catch(() => {})
-        .finally(() => {
-          cargando.current = false;
-        });
+  useEffect(() => () => cancelAnimationFrame(contando.current), []);
+  const medirCelda = useCallback(
+    (clave: string, _y: number, h: number) => {
+      const f = filasPrevias.current.get(clave);
+      if (!f) return;
+      const previa = celdas.current.get(clave);
+      if (previa && previa.h === h) return; // solo se ha movido: la posición sale de los altos
+      celdas.current.set(clave, { h, burbuja: f.it.k === "b" });
+      contar();
     },
-    [real, primerSeq, cargarAnteriores],
+    [contar],
   );
-
-  /* si estaba abajo del todo, sigue abajo cuando crece la pila (mazo, barras, compositor) */
-  const pegado = useRef(true);
-  /* leyendo arriba: solo entonces se conserva la posición al cargar los anteriores (si no, tira contra el seguir abajo) */
-  const [leyendoArriba, setLeyendoArriba] = useState(false);
-  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const ne = e.nativeEvent;
-    vista.current.y = ne.contentOffset.y;
-    vista.current.h = ne.layoutMeasurement.height;
-    pegado.current = ne.contentOffset.y + ne.layoutMeasurement.height >= ne.contentSize.height - 40;
-    if (leyendoArriba === pegado.current) setLeyendoArriba(!pegado.current);
-    contar();
-    subir(ne.contentOffset.y);
-  };
+  /* lo que ya no está en el hilo no cuenta; y al cambiar el borde (teclado, mazo) o volver a la pestaña, se recuenta */
   useEffect(() => {
-    if (pegado.current) requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: false }));
-  }, [relleno]);
+    for (const k of celdas.current.keys()) if (!filasPrevias.current.has(k)) celdas.current.delete(k);
+    contar();
+  }, [filas, relleno, activa, enfocada, contar]);
+
+  const abajo = useCallback((animado: boolean) => {
+    gesto({ tipo: "abajo" });
+    bajando.current = animado && vista.current.y > 2;
+    lista.current?.scrollToOffset({ offset: 0, animated: animado });
+    if (!animado) vista.current.y = 0;
+    setDebajo(0);
+  }, []);
+  useEffect(() => {
+    requestAnimationFrame(() => abajo(false));
+  }, [variante, version, nav.revision, abajo]);
+  /* al entrar en el chat (otra pestaña, el cajón) o volver la app tras más de un minuto: al último
+     mensaje. Solo se conserva la posición mientras sigues dentro (`aterrizar`). */
+  const { cajon } = usePestana();
+  const visibleChat = activa && enfocada && !cajon;
+  const visibleAntes = useRef(visibleChat);
+  useEffect(() => {
+    if (aterrizar({ visibleAntes: visibleAntes.current, visible: visibleChat })) requestAnimationFrame(() => abajo(false));
+    visibleAntes.current = visibleChat;
+  }, [visibleChat, abajo]);
+  const visibleRef = useRef(visibleChat);
+  visibleRef.current = visibleChat;
+  useEffect(() => {
+    let fueraDesde: number | null = AppState.currentState === "background" ? Date.now() : null;
+    const s = AppState.addEventListener("change", (e) => {
+      if (e === "background") fueraDesde ??= Date.now();
+      else if (e === "active" && fueraDesde !== null) {
+        const fueraMs = Date.now() - fueraDesde;
+        fueraDesde = null;
+        if (aterrizar({ visibleAntes: true, visible: visibleRef.current, fueraMs })) requestAnimationFrame(() => abajo(false));
+      }
+    });
+    return () => s.remove();
+  }, [abajo]);
+  /* lo que acabo de escribir yo lleva abajo aunque estuviera leyendo arriba; lo de Naru, solo si
+     estaba abajo (eso lo hace la lista sola: `MANTENER`) */
+  /* el último mío que aún no ha confirmado la caja: cambia al mandar uno (desde el compositor, una
+     opción, una idea o «Reintentar»), aunque lo que se escribe abajo siga siendo lo último del hilo */
+  const mioUltimo = useMemo(() => {
+    if (!real) return undefined;
+    for (let i = r.items.length - 1; i >= 0; i--) {
+      const x = r.items[i]!;
+      if (x.clase === "mensaje" && x.quien === "yo" && x.envio !== "hecho") return x.clave;
+    }
+    return undefined;
+  }, [real, r.items]);
+  useEffect(() => {
+    if (chat.extras.length || chat.escribiendo || mioUltimo) requestAnimationFrame(() => abajo(true));
+  }, [chat.extras.length, chat.escribiendo, mioUltimo, abajo]);
+
+  /* modo real: al acercarse arriba, los anteriores (una petición cada vez, y solo tras arrastrar:
+     al abrir no se pide nada por estar cerca de arriba con el hilo aún corto) */
+  const arrastrado = useRef(false);
+  const cargando = useRef(false);
+  const { cargarAnteriores, hayAnteriores } = r;
+  const anteriores = useCallback(() => {
+    if (!real || !arrastrado.current || cargando.current || !hayAnteriores) return;
+    cargando.current = true;
+    cargarAnteriores()
+      .catch(() => {})
+      .finally(() => {
+        cargando.current = false;
+      });
+  }, [real, hayAnteriores, cargarAnteriores]);
+  const onScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const ne = e.nativeEvent;
+      vista.current.y = ne.contentOffset.y;
+      vista.current.h = ne.layoutMeasurement.height;
+      gesto({ tipo: "scroll", y: ne.contentOffset.y });
+      contar();
+    },
+    [contar],
+  );
 
   const masRef = useRef<VistaRef>(null);
 
-  let prev: Item | undefined;
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView
-        ref={scroll}
-        onScroll={onScroll}
-        onLayout={(e) => {
-          vista.current.h = e.nativeEvent.layout.height;
-          contar();
-        }}
-        scrollEventThrottle={32}
-        maintainVisibleContentPosition={real && leyendoArriba ? { minIndexForVisible: 0 } : undefined}
-        automaticallyAdjustKeyboardInsets={false}
-        keyboardDismissMode="interactive"
-        showsVerticalScrollIndicator={false}
-        onContentSizeChange={(_, ch) => {
-          if (alFinal.current) {
-            // al abrir: el último mensaje, sin animar
-            vista.current.y = Math.max(0, ch - vista.current.h);
-            scroll.current?.scrollToEnd({ animated: false });
-            alFinal.current = false;
-          } else if (pegado.current) seguir();
-          contar();
-        }}
-        contentContainerStyle={{ paddingTop: ins.top + CROMO.cabecera, paddingBottom: relleno, paddingHorizontal: 16 }}
-      >
-        {items.map((it) => {
-          const cont = it.k === "b" && prev?.k === "b" && prev.yo === it.yo;
-          const contTyping = it.k === "escribiendo" && prev?.k === "b" && !prev.yo;
-          // 5 pt dentro de un turno, 22 pt al cambiar de quien habla; el día lleva su margen.
-          const qa = quien(it);
-          const qp = quien(prev);
-          const mt = qa === "dia" ? 20 : qp === "dia" || qp === null ? 12 : qa === qp ? 5 : 22;
-          prev = it;
-          const key = it.k === "dia" ? `d-${it.t}` : it.k === "b" || it.k === "otro" ? it.id : "typing";
-          return <FilaHilo key={key} it={it} mt={mt} cont={cont} contTyping={contTyping} medir={medir} />;
-        })}
-      </ScrollView>
+      <MedirCelda.Provider value={medirCelda}>
+        <FlatList
+          ref={lista}
+          data={filas}
+          inverted
+          keyExtractor={claveFila}
+          renderItem={pintarFila}
+          CellRendererComponent={CeldaHilo}
+          onScroll={onScroll}
+          onScrollBeginDrag={() => {
+            arrastrado.current = true;
+            gesto({ tipo: "empieza" });
+            bajando.current = false;
+          }}
+          onScrollEndDrag={(e) => gesto({ tipo: "suelta", y: e.nativeEvent.contentOffset.y, impulso: Math.abs(e.nativeEvent.velocity?.y ?? 0) > 0.05 })}
+          onMomentumScrollEnd={(e) => gesto({ tipo: "para", y: e.nativeEvent.contentOffset.y })}
+          onLayout={(e) => {
+            vista.current.h = e.nativeEvent.layout.height;
+            contar();
+          }}
+          scrollEventThrottle={32}
+          maintainVisibleContentPosition={leyendo ? QUIETO : SEGUIR}
+          onEndReached={anteriores}
+          onEndReachedThreshold={0.5}
+          initialNumToRender={20}
+          maxToRenderPerBatch={10}
+          windowSize={11}
+          automaticallyAdjustKeyboardInsets={false}
+          keyboardDismissMode="interactive"
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
+          /* invertida: el relleno de arriba queda abajo en pantalla (bajo el compositor) y al revés */
+          contentContainerStyle={{ paddingTop: relleno, paddingBottom: ins.top + CROMO.cabecera, paddingHorizontal: 16 }}
+        />
+      </MedirCelda.Provider>
 
       {real && items.length === 0 ? <ChatVacio arriba={ins.top + CROMO.cabecera} abajo={relleno} /> : null}
       <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 25 }, pila]}>
@@ -681,8 +757,9 @@ export function ChatPantalla({ activa }: { activa: boolean }) {
         <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: abajoMazo + (mazo ? mazo + 4 : 0), alignItems: "center", zIndex: 27 }}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Ir al último mensaje"
-            onPress={() => scroll.current?.scrollToEnd({ animated: true })}
+            accessibilityLabel={`${debajo} ${debajo === 1 ? "mensaje" : "mensajes"} más abajo. Ir al último`}
+            accessibilityLiveRegion="polite"
+            onPress={() => abajo(true)}
             style={{ minHeight: 44, justifyContent: "center" }}
           >
             <View style={[{ height: 32, paddingLeft: 14, paddingRight: 10, borderRadius: 16, backgroundColor: t.btn1, flexDirection: "row", alignItems: "center", gap: 4 }, SOMBRA.e1]}>
@@ -705,7 +782,7 @@ export function ChatPantalla({ activa }: { activa: boolean }) {
                 : undefined
             }
             /* en real, parar corta el turno en curso (`POST /api/tareas/actual/parar`) */
-            ocupado={real ? r.puedeParar && (!!r.estado || r.escribiendo || r.esperando) : variante === "escribiendo" || (normal && !!chat.estado)}
+            ocupado={real ? r.puedeParar && estadoTurno(r, reloj) === "ocupado" : variante === "escribiendo" || (normal && !!chat.estado)}
             onEnviar={
               real
                 ? (texto) => {

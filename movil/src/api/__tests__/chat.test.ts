@@ -424,3 +424,46 @@ test("una tarea del navegador sustituye los puntos de espera y no tapa la siguie
     }
   }
 });
+
+test("cargar anteriores: si la caja ya no tiene nada más atrás (podado), no se vuelve a pedir", () => {
+  const e = correr([{ tipo: "historial", eventos: [reg(40, "final", { texto: "b", payload: { texto: "b" } })], ultimoSeq: 40 }]);
+  assert.equal(vista(e).hayAnteriores, true);
+  const vacio = reducir(e, { tipo: "historial", eventos: [], ultimoSeq: 40, antes: 40 });
+  assert.equal(vista(vacio).hayAnteriores, false);
+  // con algo más atrás, sigue habiendo
+  const mas = reducir(e, { tipo: "historial", eventos: [reg(30, "final", { texto: "a", payload: { texto: "a" } })], ultimoSeq: 40, antes: 40 });
+  assert.equal(vista(mas).hayAnteriores, true);
+  // al seq 1 no hay nada antes
+  const uno = correr([{ tipo: "historial", eventos: [reg(1, "entrada", { uid: "u", texto: "hola" })], ultimoSeq: 1 }]);
+  assert.equal(vista(uno).hayAnteriores, false);
+});
+
+test("un mensaje mío que sale mientras la secre escribe va encima de lo que se escribe y no salta al confirmarse", () => {
+  const e = correr([
+    { tipo: "historial", eventos: [reg(1, "entrada", { uid: "u1", texto: "uno" })], ultimoSeq: 1 },
+    { tipo: "sse", evento: { tipo: "delta", datos: { turno: "t", n: 1, texto: "Respu", completo: "Respu" } } },
+    { tipo: "local", uid: "u2", texto: "dos", ahora: Date.parse("2026-12-10T10:00:05Z") },
+  ]);
+  const orden = (s: EstadoChat) => vista(s).items.map((i) => (i.clase === "mensaje" ? i.texto : i.clase));
+  assert.deepEqual(orden(e), ["uno", "dos", "Respu"]);
+  const confirmado = reducir(e, { tipo: "enviado", uid: "u2", seq: 2 });
+  assert.deepEqual(orden(confirmado), ["uno", "dos", "Respu"]);
+  const cerrado = reducir(confirmado, { tipo: "sse", evento: { tipo: "final", datos: reg(3, "final", { texto: "Respuesta", payload: { texto: "Respuesta", turno: "t", n: 1 } }) } });
+  assert.deepEqual(orden(cerrado), ["uno", "dos", "Respuesta"]);
+});
+
+test("al parar: lo escrito se cierra en su sitio y la nota del sistema va debajo", () => {
+  const e = correr([
+    { tipo: "historial", eventos: [reg(1, "entrada", { uid: "u1", texto: "lento" })], ultimoSeq: 1 },
+    { tipo: "sse", evento: { tipo: "delta", datos: { turno: "t", n: 1, texto: "Primer párrafo", completo: "Primer párrafo" } } },
+    { tipo: "sse", evento: { tipo: "final", datos: reg(2, "final", { texto: "Primer párrafo", payload: { texto: "Primer párrafo", turno: "t", n: 1 } }) } },
+    { tipo: "sse", evento: { tipo: "sistema", datos: reg(3, "sistema", { payload: { texto: "Has parado la respuesta. Puedes seguir cuando quieras.", turno: "t" } }) } },
+  ]);
+  const v = vista(e);
+  assert.deepEqual(v.items.map((i) => (i.clase === "mensaje" ? `${i.quien}:${i.texto}` : `${i.clase}:${"texto" in i ? i.texto : ""}`)), [
+    "yo:lento",
+    "naru:Primer párrafo",
+    "nota:Has parado la respuesta. Puedes seguir cuando quieras.",
+  ]);
+  assert.equal(v.escribiendo, false);
+});

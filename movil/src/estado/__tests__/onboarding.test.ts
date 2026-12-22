@@ -1,198 +1,165 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AvisoApi, PlazoApi } from "../../api/tipos";
+import { Servidor, SinRed } from "../../api/errores";
 import {
-  aplicarNodo,
-  codigoDispositivo,
-  textoFalloConexion,
-  conectandoAhora,
-  ensenarQuiz,
-  fichaNodo,
-  leerNodo,
-  nodosIniciales,
-  nombreNodo,
-  pieMapa,
-  piden,
-  plazosSemana,
-  posicionNodos,
-  puedeSeguir,
-  recomendados,
-  subNodo,
-  tituloPaso,
+  ensenarOnboarding,
+  enumerar,
+  estadoDe,
+  filaHerramienta,
+  filaOpcion,
+  hayConectando,
+  interpretarConectar,
+  interpretarFallo,
+  leerOnboarding,
+  marcaOpcion,
+  pantallaDe,
+  pieHerramientas,
+  seHaEncendido,
+  SIN_RED,
+  sinCanceladas,
+  textoCancelado,
+  textoGuardando,
+  type Onboarding,
 } from "../onboarding";
 
-/** Martes 15 de diciembre de 2026, 18:20. */
-const AHORA = new Date(2026, 11, 15, 18, 20);
-const iso = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).toISOString();
-
-test("tituloPaso: las cinco preguntas, con el nombre en la segunda", () => {
-  assert.deepEqual(
-    [1, 2, 3, 4, 5].map((n) => tituloPaso(n, { nombre: " Marta " })),
-    ["¿Cómo te llamo?", "¿A qué te dedicas, Marta?", "¿Qué conecto?", "¿En qué te ayudo primero?", "¿Eres de perfil técnico?"],
-  );
-  assert.equal(tituloPaso(2, {}), "¿A qué te dedicas?");
-});
-
-test("puedeSeguir: nombre, dedicación, ordenador y modelo encendidos, primero y técnico", () => {
-  const nodos = nodosIniciales();
-  assert.equal(puedeSeguir(1, { nombre: "  " }, nodos), false);
-  assert.equal(puedeSeguir(1, { nombre: "Marta" }, nodos), true);
-  assert.equal(puedeSeguir(2, {}, nodos), false);
-  assert.equal(puedeSeguir(2, { dedicacion: "trabajo" }, nodos), true);
-  assert.equal(puedeSeguir(3, {}, nodos), false);
-  const conModelo = aplicarNodo(nodos, { id: "modelo", estado: "encendido", detalle: "ChatGPT", requerido: true }).nodos;
-  assert.equal(puedeSeguir(3, {}, conModelo), true);
-  assert.equal(puedeSeguir(4, { primero: "plazos" }, nodos), true);
-  assert.equal(puedeSeguir(5, {}, nodos), false);
-  assert.equal(puedeSeguir(5, { tecnico: false }, nodos), true);
-});
-
-test("pieMapa: qué falta, en palabras", () => {
-  const nodos = nodosIniciales();
-  assert.equal(pieMapa(nodos), "Me falta el modelo para empezar.");
-  const sinNada = nodos.map((n) => ({ ...n, estado: "apagado" as const }));
-  assert.equal(pieMapa(sinNada), "Me falta tu ordenador y el modelo para empezar.");
-  const listo = aplicarNodo(nodos, { id: "modelo", estado: "encendido", requerido: true }).nodos;
-  assert.equal(pieMapa(listo), "Lo justo para empezar. Lo demás, cuando quieras.");
-});
-
-test("recomendados: el núcleo según las respuestas; un módulo, si lo marca el ordenador", () => {
-  assert.deepEqual([...recomendados({ dedicacion: "trabajo" })].sort(), ["calendario", "correo"]);
-  assert.deepEqual([...recomendados({ dedicacion: "estudio" })], ["correo"]);
-  assert.equal(recomendados({ tecnico: true }).has("github"), true);
-  const campus = { id: "campus", nombre: "Campus", estado: "apagado" as const, requerido: false, modulo: "campus" };
-  assert.equal(recomendados({ dedicacion: "estudio" }, [campus]).has("campus"), false);
-  assert.equal(recomendados({ dedicacion: "estudio" }, [{ ...campus, recomendado: true }]).has("campus"), true);
-});
-
-test("subNodo: encendido con detalle, esperando, luego, hace falta, toca o opcional", () => {
-  const [ordenador, modelo, correo, , github] = nodosIniciales();
-  const modulo = { id: "campus", nombre: "Campus", estado: "apagado" as const, requerido: false, recomendado: true };
-  const p = { dedicacion: "estudio" as const };
-  assert.equal(subNodo(ordenador!, p, new Set()), "Emparejado");
-  assert.equal(subNodo(modelo!, p, new Set()), "Hace falta");
-  assert.equal(subNodo(correo!, p, new Set()), "Toca para conectar");
-  assert.equal(subNodo({ ...correo!, estado: "conectando" }, p, new Set()), "Esperando…");
-  assert.equal(subNodo(modulo, p, new Set(["campus"]), [modulo]), "Luego");
-  assert.equal(subNodo(modulo, p, new Set(), [modulo]), "Toca para conectar");
-  assert.equal(subNodo(github!, p, new Set()), "Opcional");
-});
-
-test("aplicarNodo: cambia uno, conserva el orden y dice si acaba de encenderse", () => {
-  const n0 = nodosIniciales();
-  const a = aplicarNodo(n0, { id: "correo", estado: "conectando", requerido: false });
-  assert.equal(a.encendido, null);
-  assert.equal(conectandoAhora(a.nodos), "correo");
-  const b = aplicarNodo(a.nodos, { id: "correo", estado: "encendido", detalle: "Gmail", requerido: false });
-  assert.equal(b.encendido, "correo");
-  assert.equal(b.nodos[2]!.detalle, "Gmail");
-  assert.equal(b.nodos[2]!.conectar?.tipo, "oauth");
-  assert.equal(aplicarNodo(b.nodos, { id: "correo", estado: "encendido", requerido: false }).encendido, null);
-  assert.deepEqual(
-    b.nodos.map((n) => n.id),
-    ["ordenador", "modelo", "correo", "calendario", "github"],
-  );
-  // un nodo nuevo (un módulo recién instalado) se añade al final
-  const c = aplicarNodo(b.nodos, { id: "campus", nombre: "Campus", estado: "apagado", requerido: false });
-  assert.deepEqual(c.nodos.map((n) => n.id).slice(-1), ["campus"]);
-});
-
-test("leerNodo: tolerante con lo que no conoce; un módulo trae su nombre, su icono y su ficha", () => {
-  assert.deepEqual(leerNodo({ id: "correo", estado: "encendido", detalle: "Gmail", requerido: false, raro: 1 }), { id: "correo", estado: "encendido", detalle: "Gmail", requerido: false });
-  const m = leerNodo({ id: "campus", estado: "apagado", nombre: "Campus virtual", modulo: "campus", icono: "uni", recomendado: true, conectar: { tipo: "web" }, ficha: { lee: "Entregas", raro: 2 } });
-  assert.deepEqual(m, { id: "campus", estado: "apagado", requerido: false, nombre: "Campus virtual", modulo: "campus", icono: "uni", recomendado: true, conectar: { tipo: "web" }, ficha: { lee: "Entregas" } });
-  assert.equal(leerNodo({ id: "con espacios", estado: "encendido" }), null);
-  assert.equal(leerNodo({ id: "correo", estado: "listo" }), null);
-  assert.equal(leerNodo(null), null);
-});
-
-test("nombreNodo y fichaNodo: lo que mande el ordenador; sin nada, algo neutro", () => {
-  assert.equal(nombreNodo({ id: "correo" }), "Correo");
-  assert.equal(nombreNodo({ id: "campus", nombre: "Campus virtual" }), "Campus virtual");
-  assert.equal(nombreNodo({ id: "notion" }), "Notion");
-  const f = fichaNodo({ id: "campus", nombre: "Campus virtual", ficha: { lee: "Asignaturas y entregas." } });
-  assert.equal(f.titulo, "Campus virtual");
-  assert.equal(f.lee, "Asignaturas y entregas.");
-  assert.match(f.guarda, /tu ordenador/);
-  assert.equal(fichaNodo({ id: "modelo" }).titulo, "Modelo");
-});
-
-test("posicionNodos: el primero arriba y los demás en corro, quepan los que quepan", () => {
-  const p = posicionNodos(["ordenador", "a", "b", "c", "d", "e"]);
-  assert.deepEqual(p.ordenador, [0, -1]);
-  assert.deepEqual(p.c, [0, 1]);
-  assert.equal(Object.keys(posicionNodos(["x", "y", "z", "w", "v"])).length, 5);
-});
-
-const plazo = (o: Partial<PlazoApi>): PlazoApi => ({
-  id: "p",
-  origen: "atenea",
-  titulo: "Práctica 3",
-  asignatura: "BD",
-  fecha: iso(17, 23, 59),
-  fuente: "correo del profesor",
-  estado_entrega: "pendiente",
-  plazo_confirmado: true,
-  url: "",
-  ...o,
-});
-
-test("plazosSemana: los próximos 7 días sin entregar, con fecha entera y fuente", () => {
-  const filas = plazosSemana(
-    [
-      plazo({ id: "a", asignatura_nombre: "Bases de Datos" }),
-      plazo({ id: "b", titulo: "Parcial", asignatura_nombre: "Estadística", fecha: iso(21, 9), plazo_confirmado: false, fuente: "correo" }),
-      plazo({ id: "c", estado_entrega: "entregada" }),
-      plazo({ id: "d", fecha: iso(30, 9) }),
-      plazo({ id: "e", fecha: iso(14, 9) }),
+/** Lo que contesta `lasecre/onboarding_v2.py`. */
+const crudo = (cambios: Record<string, unknown> = {}) => ({
+  ok: true,
+  hecho: false,
+  perfil: {},
+  nodos: [],
+  v: 2,
+  nombre: "Marta",
+  paso: "herramientas",
+  puede_seguir: false,
+  composio: false,
+  cerebro: {
+    estado: "encendido",
+    detalle: "claude-sonnet-5-5",
+    opcion: "claude",
+    modelo: "claude-sonnet-5-5",
+    opciones: [
+      { id: "chatgpt", nombre: "ChatGPT", tipo: "codigo", para: "Con tu suscripción" },
+      { id: "claude", nombre: "Claude", tipo: "clave", para: "Con tu API key", donde: "https://platform.claude.com/settings/keys" },
+      { id: "local", nombre: "Modelo local", tipo: "url", para: "Ollama" },
     ],
-    AHORA,
-  );
-  assert.deepEqual(
-    filas.map((f) => [f.titulo, f.fecha, f.fuente, f.cuando]),
-    [
-      ["Práctica 3 · Bases de Datos", "El jueves 17 de diciembre a las 23:59", "Fuente: correo del profesor", "En 2 días"],
-      ["Parcial · Estadística", "El lunes 21 de diciembre a las 9:00", "Fuente: correo · Sin confirmar", "En 6 días"],
+  },
+  herramientas: [google("apagado", false, false), { id: "atenea", nombre: "Atenea", para: "Leo tus entregas.", tipo: "web", estado: "apagado", detalle: "", abre: true }, { id: "github", nombre: "GitHub", para: "Miro tus repositorios.", tipo: "codigo", estado: "apagado", detalle: "", abre: false }],
+  ...cambios,
+});
+function google(estado: string, gmail: boolean, calendar: boolean) {
+  return {
+    id: "google",
+    nombre: "Google",
+    para: "Leo tu correo y tu calendario.",
+    tipo: "web",
+    estado,
+    detalle: gmail && !calendar ? "Falta Calendar" : "",
+    abre: true,
+    partes: [
+      { id: "gmail", nombre: "Gmail", ok: gmail },
+      { id: "googlecalendar", nombre: "Calendar", ok: calendar },
     ],
-  );
+  };
+}
+const leer = (c?: Record<string, unknown>): Onboarding => leerOnboarding(crudo(c))!;
+const her = (o: Onboarding, id: string) => o.herramientas.find((h) => h.id === id)!;
+
+test("leerOnboarding: solo la versión 2; un servidor de antes no enseña nada", () => {
+  for (const x of [null, "x", [], {}, { ok: true, hecho: false, perfil: {}, nodos: [] }, crudo({ v: 1 })]) assert.equal(leerOnboarding(x), null);
+  assert.equal(ensenarOnboarding(null), false);
+  assert.equal(ensenarOnboarding(leer()), true);
+  assert.equal(ensenarOnboarding(leer({ hecho: true })), false);
 });
 
-test("piden: lo que pide respuesta, el que más espera arriba, con fecha entera", () => {
-  const a = (o: Partial<AvisoApi>) => ({ id: "x", grupo: "correo", titulo: "", resumen: "", detalle: "", urgencia: "normal", resuelto: false, veces: 1, primera: iso(13, 9), ultima: iso(13, 9), fuente: null, secre: "", respuestas: [], ...o }) as AvisoApi;
-  const filas = piden([a({ id: "l", de: "Laura Pons", titulo: "¿Te va bien el jueves?", pide_respuesta: true }), a({ id: "s", de: "Secretaría", titulo: "Falta un documento", pide_respuesta: true, primera: iso(11, 10) }), a({ id: "n" })], AHORA);
-  assert.deepEqual(
-    filas.map((f) => [f.quien, f.desde]),
-    [
-      ["Secretaría", "Desde el viernes 11 de diciembre"],
-      ["Laura Pons", "Desde el domingo 13 de diciembre"],
-    ],
-  );
+test("leerOnboarding: lo que no entiende lo ignora sin romperse", () => {
+  const o = leer({ paso: "otro", cerebro: { estado: "raro", opciones: [{ id: "x", tipo: "magia" }, 3, { nombre: "sin id", tipo: "clave" }] }, herramientas: [null, { id: "nueva" }, { nombre: "sin id" }] });
+  assert.equal(o.paso, "cerebro");
+  assert.equal(o.cerebro.estado, "apagado");
+  assert.deepEqual(o.cerebro.opciones, []);
+  assert.deepEqual(o.herramientas, [{ id: "nueva", nombre: "nueva", para: "", estado: "apagado", detalle: "", abre: false, partes: [] }]);
+  assert.deepEqual(leer({ herramientas: "no" }).herramientas, []);
 });
 
-test("ensenarQuiz: solo con un backend que lo conoce y no lo da por hecho", () => {
-  assert.equal(ensenarQuiz({ marcaLocal: true, servidor: { hecho: false } }), false);
-  assert.equal(ensenarQuiz({ marcaLocal: false, servidor: "cargando" }), null);
-  assert.equal(ensenarQuiz({ marcaLocal: false, servidor: "sin" }), false);
-  assert.equal(ensenarQuiz({ marcaLocal: false, servidor: { hecho: true } }), false);
-  assert.equal(ensenarQuiz({ marcaLocal: false, servidor: { hecho: false } }), true);
+test("pantallaDe: manda el servidor y se puede volver a mirar el modelo", () => {
+  assert.equal(pantallaDe(leer({ paso: "cerebro" }), false), "cerebro");
+  assert.equal(pantallaDe(leer(), false), "herramientas");
+  assert.equal(pantallaDe(leer(), true), "cerebro");
+  assert.equal(pantallaDe(leer({ paso: "listo" }), false), "herramientas");
 });
 
-test("piden: un correo de hoy dice «Desde hoy, martes 15 de diciembre», sin coma colgando", () => {
-  const a = { id: "h", grupo: "correo", titulo: "Turnos", resumen: "", detalle: "", urgencia: "normal", resuelto: false, veces: 1, primera: iso(15, 9), ultima: iso(15, 9), fuente: null, secre: "", respuestas: [], de: "Lumen", pide_respuesta: true } as AvisoApi;
-  assert.equal(piden([a], AHORA)[0]?.desde, "Desde hoy, martes 15 de diciembre");
+test("pieHerramientas: dice qué falta con los nombres que da el servidor", () => {
+  assert.equal(pieHerramientas(leer()), "Para empezar, conecta Google o Atenea.");
+  assert.equal(pieHerramientas(leer({ herramientas: [google("conectando", false, false)] })), "Esperando a Google.");
+  assert.match(pieHerramientas(leer({ puede_seguir: true })), /ya puedo empezar/);
+  assert.equal(enumerar(["a", "b", "c"], "o"), "a, b o c");
 });
 
-test("codigoDispositivo: saca el código de GitHub del detalle del ordenador", () => {
-  assert.equal(codigoDispositivo("Código ABCD-1234"), "ABCD-1234");
-  assert.equal(codigoDispositivo("codigo: wxyz-9a8b"), "WXYZ-9A8B");
-  assert.equal(codigoDispositivo("Esperando a Google"), null);
-  assert.equal(codigoDispositivo(undefined), null);
+test("filaHerramienta: Google avisa de que pregunta dos veces y ofrece el permiso que falta", () => {
+  const fila = (g: unknown, ocupada = false, fallo: string | null = null) => filaHerramienta(leer({ herramientas: [g] }).herramientas[0]!, ocupada, fallo);
+  assert.deepEqual(fila(google("apagado", false, false)).sub, "Leo tu correo y tu calendario. Te pregunta dos veces: por Gmail y por Calendar.");
+  const medias = fila(google("encendido", true, false));
+  assert.deepEqual([medias.boton, medias.sub], ["conectar", "Gmail, listo. Falta Calendar."]);
+  assert.equal(fila(google("encendido", true, false), true).sub, "Ahora el permiso de Calendar.");
+  assert.equal(fila(google("encendido", true, true)).boton, "hecho");
+  assert.equal(fila(google("conectando", false, false)).boton, "conectando");
 });
 
-test("textoFalloConexion: enseña lo que dice el ordenador (409 sin gh)", () => {
-  assert.equal(textoFalloConexion(new Error("Falta gh (GitHub CLI) en tu ordenador: instálalo y vuelve a intentarlo")),
-    "Falta gh (GitHub CLI) en tu ordenador: instálalo y vuelve a intentarlo");
-  assert.equal(textoFalloConexion(new Error("")), "No he podido conectarlo. Prueba otra vez.");
-  assert.equal(textoFalloConexion("x"), "No he podido conectarlo. Prueba otra vez.");
+test("filaHerramienta: la clave a mano solo sale tras un fallo y donde se admite", () => {
+  const o = leer();
+  assert.equal(filaHerramienta(her(o, "atenea"), false, null).aMano, false);
+  assert.deepEqual(filaHerramienta(her(o, "atenea"), false, "No ha vuelto."), { boton: "conectar", sub: "No ha vuelto.", tono: "error", aMano: true });
+  assert.equal(filaHerramienta(her(o, "github"), false, "No ha ido.").aMano, false);
+  assert.ok(textoCancelado("atenea"));
+  assert.equal(textoCancelado("google"), null);
+});
+
+test("sinCanceladas: si cerró la página, vuelve «Conectar» aunque el servidor siga esperando", () => {
+  const o = leer({ herramientas: [google("conectando", false, false)] });
+  assert.equal(hayConectando(o), true);
+  assert.equal(sinCanceladas(o, new Set(["google"])).herramientas[0]!.estado, "apagado");
+  const on = leer({ herramientas: [google("encendido", true, false)] });
+  assert.equal(sinCanceladas(on, new Set(["google"])).herramientas[0]!.estado, "encendido");
+});
+
+test("seHaEncendido: el modelo, una herramienta o el segundo permiso; al abrir, no", () => {
+  const antes = leer({ herramientas: [google("encendido", true, false)] });
+  assert.equal(seHaEncendido(null, antes), false);
+  assert.equal(seHaEncendido(antes, antes), false);
+  assert.equal(seHaEncendido(antes, leer({ herramientas: [google("encendido", true, true)] })), true);
+  assert.equal(seHaEncendido(leer({ cerebro: { estado: "conectando" } }), leer()), true);
+});
+
+test("cerebro: la elegida enseña su modelo; un código solo cuenta para su opción", () => {
+  const { cerebro } = leer();
+  const [chatgpt, claude, local] = cerebro.opciones;
+  assert.deepEqual(filaOpcion(claude!, cerebro, false), { estado: "elegida", sub: "claude-sonnet-5-5" });
+  assert.deepEqual(filaOpcion(chatgpt!, cerebro, false), { estado: "libre", sub: "Con tu suscripción" });
+  assert.equal(filaOpcion(chatgpt!, cerebro, true).estado, "conectando");
+  // Claude ya estaba encendido: la hoja del código de ChatGPT no se cierra por eso
+  assert.equal(estadoDe(leer(), { que: "cerebro", id: "chatgpt" }), undefined);
+  assert.equal(estadoDe(leer(), { que: "cerebro", id: "claude" }), "encendido");
+  assert.deepEqual(marcaOpcion(chatgpt!), { tipo: "logo", slug: "openai" });
+  assert.deepEqual(marcaOpcion(claude!), { tipo: "logo", slug: "claude" });
+  assert.equal(marcaOpcion(local!).tipo, "icono");
+});
+
+test("interpretarConectar: cada respuesta del contrato", () => {
+  assert.deepEqual(interpretarConectar({ ok: true, hecho: true }), { que: "hecho" });
+  assert.deepEqual(interpretarConectar({ ok: true, estado: "encendido", modelo: "m" }), { que: "hecho" });
+  assert.deepEqual(interpretarConectar({ ok: true, tipo: "web", url: "https://x.y/z", vuelta: false }), { que: "web", url: "https://x.y/z", vuelta: false });
+  assert.deepEqual(interpretarConectar({ ok: true, tipo: "codigo", url: "https://x.y", codigo: "ABCD-12345" }), { que: "codigo", url: "https://x.y", codigo: "ABCD-12345" });
+  for (const x of [null, {}, { ok: true }, { ok: true, tipo: "web", url: "javascript:alert(1)" }]) assert.equal(interpretarConectar(x).que, "error");
+});
+
+test("interpretarFallo: Composio abre su hoja; sin red, Tailscale; lo demás, lo que diga el servidor", () => {
+  const falta = new Servidor(409, "Antes necesito tu clave de Composio", { ok: false, falta: "composio", url: "https://platform.composio.dev" });
+  assert.deepEqual(interpretarFallo(falta), { que: "composio", url: "https://platform.composio.dev", sinRed: false });
+  assert.deepEqual(interpretarFallo(new SinRed()), { que: "error", texto: SIN_RED, sinRed: true });
+  assert.deepEqual(interpretarFallo(new Servidor(409, "Composio no contesta ahora.", {})), { que: "error", texto: "Composio no contesta ahora.", sinRed: false });
+});
+
+test("textoGuardando: cambia mientras se espera hasta 30 s", () => {
+  assert.equal(new Set([0, 10, 25].map(textoGuardando)).size, 3);
 });

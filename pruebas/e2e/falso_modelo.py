@@ -19,15 +19,27 @@ streaming:
   `archivo`); con `recibido`, «Naru aquí. Ya tengo la contraseña de la
   biblioteca guardada; no la he visto.». El valor nunca pasa por aquí.
 - Lo demás: «Naru aquí. Me has dicho: «…».».
+
+Para probar la app a mano (pruebas/e2e/demo.sh), respuestas de otras longitudes, en
+streaming a un ritmo creíble:
+
+- «medio»/«media»: dos párrafos (~2 s).
+- «largo»/«larga»: siete párrafos con Markdown (título, lista, negrita, código; ~6 s).
+- «muy largo»/«enorme»: el doble (~11 s).
+- «lento»/«lenta»: como «largo», con 2 s de «pensar» y a ~60 caracteres por segundo (~25 s).
+- Con `FALSO_MODELO_VARIADO=1` (lo pone la demo), lo que no casa con nada va
+  rotando corto → medio → largo según cuántos mensajes lleve la conversación.
 Solo biblioteca estándar; escucha en 127.0.0.1.
 """
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import time
 from datetime import date, timedelta
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODELO = "falso-1"
@@ -44,6 +56,35 @@ def _textos_usuario(mensajes) -> list[str]:
         textos.append("\n".join(" ".join(l.split()) for l in str(contenido or "").splitlines()
                                 if l.strip()))
     return textos
+
+
+CABECERA_ENTORNO = "[Entorno de esta sesión, del sistema]"  # lasecre.cache_prompt
+
+
+def _lo_dicho(mensajes) -> list[str]:
+    """Lo que escribió la persona en cada mensaje, sin lo que añaden Hermes y la secre.
+
+    El plugin pone delante del primer mensaje el entorno movido del system
+    (`CABECERA_ENTORNO`, varios párrafos) y detrás de cada uno «Ahora: …», el canal
+    y notas del sistema, separados por líneas en blanco. Lo dicho es el párrafo
+    justo antes de «Ahora:»; sin él, el primer párrafo que no sea el entorno."""
+    dichos = []
+    for m in mensajes or []:
+        if m.get("role") != "user":
+            continue
+        contenido = m.get("content")
+        if isinstance(contenido, list):
+            contenido = "\n\n".join(p.get("text", "") for p in contenido if isinstance(p, dict))
+        parrafos = [p.strip() for p in re.split(r"\n\s*\n", str(contenido or "")) if p.strip()]
+        ahora = next((i for i, p in enumerate(parrafos) if p.startswith("Ahora:")), None)
+        if ahora:
+            dicho = parrafos[ahora - 1]
+        elif parrafos and parrafos[0].startswith(CABECERA_ENTORNO):
+            dicho = parrafos[-1]
+        else:
+            dicho = parrafos[0] if parrafos else ""
+        dichos.append(" ".join(dicho.split()))
+    return dichos
 
 
 def _texto_usuario(mensajes) -> str:
@@ -123,15 +164,73 @@ def decidir(peticion) -> tuple[str, dict | None]:
     return respuesta(mensajes), None
 
 
+_PARRAFOS = [
+    "Te lo cuento por partes para que se lea bien en el móvil. Lo primero es que "
+    "no hay prisa: nada de esto vence hoy, y lo que sí tiene fecha te lo marco con "
+    "la fecha entera para que no haya dudas.",
+    "## Lo que he mirado\n\n- El **correo** de los últimos tres días, sin los "
+    "boletines.\n- El **calendario** de esta semana y la que viene.\n- Las notas que "
+    "me dejaste el lunes, que siguen valiendo.",
+    "Del correo, lo único que pide respuesta es el hilo con la gestoría: quieren el "
+    "justificante antes del viernes. Te he dejado un borrador corto; si te parece "
+    "bien, solo tienes que decirme «mándalo» y te pido el sí antes de enviarlo.",
+    "Del calendario: el martes se solapan la reunión de las 10:00 y el dentista de "
+    "las 10:30. Propongo mover el dentista al jueves a la misma hora, que tienes "
+    "la mañana libre. No lo muevo sin que me digas que sí.",
+    "Si quieres revisarlo tú, la búsqueda que he hecho es esta:\n\n```\n"
+    "desde: lunes\nhasta: domingo\nfiltro: sin boletines, sin notificaciones\n```",
+    "Una cosa más, por si te sirve: tres de los correos de esta semana eran del "
+    "mismo remitente con el mismo asunto. Los he juntado en uno solo para que no "
+    "te ocupen la bandeja; el original sigue en Gmail, no he borrado nada.",
+    "Y para cerrar: mañana te recuerdo lo de la gestoría a las 9:00. Si prefieres "
+    "otra hora, dímela y la cambio. Esto es todo por ahora.",
+]
+
+
+def _texto_largo(dicho: str, parrafos: int) -> str:
+    cuerpo = [_PARRAFOS[i % len(_PARRAFOS)] for i in range(parrafos)]
+    return "\n\n".join([f"Naru aquí. Sobre «{dicho}»:", *cuerpo])
+
+
+def longitud(dicho: str, n_usuario: int) -> str:
+    """«corto», «medio», «largo», «muy largo» o «lento» para lo que no casa con nada."""
+    d = dicho.lower()
+    if "muy largo" in d or "muy larga" in d or "enorme" in d:
+        return "muy largo"
+    for clave, palabras in (("lento", ("lento", "lenta")), ("largo", ("largo", "larga")),
+                            ("medio", ("medio", "media"))):
+        if any(re.search(rf"\b{p}\b", d) for p in palabras):
+            return clave
+    if os.environ.get("FALSO_MODELO_VARIADO") == "1":
+        return ("corto", "medio", "largo")[(n_usuario - 1) % 3]
+    return "corto"
+
+
 def respuesta(mensajes) -> str:
-    # Hermes añade contexto detrás de lo que escribió el usuario: la primera línea.
-    textos = [t.split("\n", 1)[0].strip()[:80] for t in _textos_usuario(mensajes)]
+    textos = [t[:80] for t in _lo_dicho(mensajes)]
     dicho = textos[-1] if textos else ""
     if "qué te dije" in dicho.lower():
         if len(textos) < 2:
             return "Naru aquí. No me habías dicho nada antes."
         return f"Naru aquí. Antes me dijiste: «{textos[-2]}»."
+    tam = longitud(dicho, len(textos))
+    if tam == "medio":
+        return _texto_largo(dicho, 2)
+    if tam in ("largo", "lento"):
+        return _texto_largo(dicho, 7)
+    if tam == "muy largo":
+        return _texto_largo(dicho, 14)
     return f"Naru aquí. Me has dicho: «{dicho}»."
+
+
+def ritmo(mensajes, texto: str) -> tuple[int, float, float]:
+    """(caracteres por trozo, pausa entre trozos, espera antes del primero)."""
+    if len(texto) < 200:
+        return 6, 0.05, 0.0
+    textos = _lo_dicho(mensajes)
+    if longitud(textos[-1] if textos else "", len(textos)) == "lento":
+        return 3, 0.05, 2.0
+    return 8, 0.03, 0.4
 
 
 class Manejador(BaseHTTPRequestHandler):
@@ -165,6 +264,9 @@ class Manejador(BaseHTTPRequestHandler):
         if not self.path.rstrip("/").endswith("/chat/completions"):
             self._json(404, {"error": "no existe"})
             return
+        if os.environ.get("FALSO_MODELO_VOLCAR"):  # la última petición, para depurar
+            Path(os.environ["FALSO_MODELO_VOLCAR"]).write_text(
+                json.dumps(peticion, ensure_ascii=False, indent=1))
         texto, llamada = decidir(peticion)
         ident, creado = f"chatcmpl-e2e-{int(time.time() * 1000)}", int(time.time())
         uso = {"prompt_tokens": 100, "completion_tokens": len(texto) // 4 + 1,
@@ -190,12 +292,14 @@ class Manejador(BaseHTTPRequestHandler):
             self.wfile.write(b"data: " + json.dumps(datos).encode() + b"\n\n")
             self.wfile.flush()
 
+        paso, pausa, espera = ritmo(peticion.get("messages") or [], texto)
         trozo({"role": "assistant", "content": ""})
         if llamada:
             trozo({"tool_calls": [{"index": 0, **llamada}]})
-        for i in range(0, len(texto), 6):
-            trozo({"content": texto[i:i + 6]})
-            time.sleep(0.05)
+        time.sleep(espera)
+        for i in range(0, len(texto), paso):
+            trozo({"content": texto[i:i + paso]})
+            time.sleep(pausa)
         trozo({}, fin, usage=uso)
         self.wfile.write(b"data: [DONE]\n\n")
         self.wfile.flush()

@@ -25,7 +25,7 @@ ESQUEMAS: tuple[dict, ...] = (
     _tool("asegurar_sesion_raco", "Abre el Racó en el Chrome de la secre e inicia sesión si hace falta, sin mostrar secretos. Solo da éxito en la portada privada.", {}, []),
     _tool("capturar_raco", "Captura la página abierta en el Chrome de la secre, se la manda a {dueno} por Telegram y borra el fichero. Nunca captura logins ni códigos.", {"caption": _TEXTO}, ["caption"]),
     _tool("leer_raco", "Texto y enlaces de la pestaña abierta en el Chrome de la secre (Racó, Atenea, webs UPC, Google Sites/Drive/Docs). No devuelve páginas de login.", {}, []),
-    _tool("raco_api", "API v2 de la FIB con la cuenta de {dueno}, solo GET y sin navegador. ruta relativa a https://api.fib.upc.edu/v2/ o URL completa. Privado: jo, jo/avisos (con adjunts), jo/assignatures, jo/classes (horario), jo/practiques, jo/projectes. Público: assignatures/<codi>[/guia], examens, quadrimestres/actual, aules. parametros: filtros de la query. Adjuntos con descargar_fichero; lo que no está en la API (Documentació exàmens, fòrums), con navegar_raco.", {"ruta": _TEXTO, "parametros": {"type": "object"}}, ["ruta"]),
+    _tool("raco_api", "API v2 de la FIB con la cuenta de {dueno}, solo GET y sin navegador. ruta relativa a https://api.fib.upc.edu/v2/ o URL completa. Privado: jo, jo/avisos (con adjunts), jo/assignatures, jo/classes (horario), jo/practiques, jo/projectes, jo/examens (sus próximos exámenes, con aula). Público: assignatures/<codi>[/guia], quadrimestres/actual, aules. parametros: filtros de la query. Adjuntos con descargar_fichero; lo que no está en la API (Documentació exàmens, fòrums), con navegar_raco.", {"ruta": _TEXTO, "parametros": {"type": "object"}}, ["ruta"]),
     _tool("atenea_api", "Moodle de Atenea con la clave de {dueno}, sin navegador. Solo lectura *_get_*: core_webservice_get_site_info (userid), core_enrol_get_users_courses {userid}, core_course_get_contents {courseid}, mod_assign_get_assignments {courseids:[..]}, mod_assign_get_submission_status {assignid}, core_calendar_get_action_events_by_timesort {timesortfrom}, gradereport_user_get_grade_items {courseid}, mod_forum_get_forum_discussions {forumid}. Los pluginfile.php, con descargar_fichero.", {"funcion": _TEXTO, "parametros": {"type": "object"}}, ["funcion"]),
     _tool("navegar_raco", "Abre y lee, solo GET, una página con la cuenta UPC de {dueno}: raco.fib.upc.edu, atenea.upc.edu, cualquier *.upc.edu y sites/drive/docs.google.com. Completa sola el login de la UPC, de Atenea o de Google. No envía formularios. Si falla, dice el estado real.", {"url": _TEXTO}, ["url"]),
     _tool("descargar_fichero", "Descarga con la sesión del Chrome de la secre un fichero académico (adjunto del Racó, recurso de Atenea, UPCommons, Drive; un Doc sale en PDF) a ~/src/upc/<carpeta>, p. ej. Q5/APRNS/examens; sin carpeta, a _descargas/<host>. No pisa ficheros.", {"url": _TEXTO, "carpeta": _TEXTO}, ["url"]),
@@ -144,6 +144,18 @@ def _onboarding(ent):
         para=("estudio", "las_dos")),)
 
 
+def _herramientas_onboarding(ent):
+    from lasecre_upc.conectar import herramientas
+
+    return herramientas(ent)
+
+
+def _lector(raiz, ahora):
+    from lasecre_upc.vigilante_raco import leer_de_fondo
+
+    return leer_de_fondo(raiz, ahora)
+
+
 def modulo():
     from lasecre.modulo import Modulo
 
@@ -158,6 +170,8 @@ def modulo():
         sondas=_sondas,
         triggers=_triggers,
         onboarding=_onboarding,
+        herramientas_onboarding=_herramientas_onboarding,
+        lector=_lector,
         perfiles_web=_perfiles_web,
         narracion=_narracion,
         webs=(("fib.upc.edu", "el Racó"), ("atenea.upc.edu", "Atenea")),

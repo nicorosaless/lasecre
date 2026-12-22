@@ -106,6 +106,7 @@ def test_descarga_de_adjunto_sin_forzar_json(tmp_path):
     ("core_webservice_get_site_info", True),
     ("core_course_get_contents", True),
     ("mod_assign_get_submission_status", True),
+    ("core_calendar_get_calendar_monthly_view", True),   # aquí «view» es un nombre
     ("mod_assign_save_submission", False),
     ("mod_assign_submit_for_grading", False),
     ("core_course_view_course", False),

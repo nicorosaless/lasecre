@@ -53,7 +53,7 @@ export type FaseSesion = "cargando" | "sin" | "lista";
  * Tres contextos para que un token del chat no repinte la app:
  * - sesión (fase, cliente, instancia, conexión): cambia poco; la leen la puerta, el cajón y las listas;
  * - chat (el hilo y sus acciones): cambia con cada `delta`; solo lo lee el chat;
- * - reloj de Deshacer: cada 200 ms mientras hay barras; solo lo leen las barras.
+ * - reloj de Deshacer: cada 200 ms mientras hay barras, en `ChatRealProvider` (`useAhoraReal`); solo lo leen las barras.
  * Las acciones del chat van además aparte (estables) para lo que solo envía.
  */
 type SesionValor = {
@@ -92,7 +92,6 @@ type ChatValor = {
 const SesionCtx = createContext<SesionValor | null>(null);
 const ChatCtx = createContext<ChatValor | null>(null);
 const AccionesChatCtx = createContext<AccionesChatValor | null>(null);
-const AhoraCtx = createContext(0);
 
 /** El navegador de la secre (`estado/navegadorReal.ts`): lo lee `NavegadorRealProvider`. */
 export type NavegadorRealValor = {
@@ -182,7 +181,6 @@ export function ConexionProvider({ children, apagado = false }: { children: Reac
   const fueraDesde = useRef<number | null>(AppState.currentState === "background" ? Date.now() : null);
   const [estado, dispatch] = useReducer(reducir, undefined, estadoInicial);
   const [nav, setNav] = useState<EstadoNavReal>(NAV_VACIO);
-  const [ahora, setAhora] = useState(() => Date.now());
   const ultimoSeq = useRef(0);
   ultimoSeq.current = estado.ultimoSeq;
   const clienteRef = useRef<Cliente | null>(null);
@@ -259,10 +257,15 @@ export function ConexionProvider({ children, apagado = false }: { children: Reac
     setNav(NAV_VACIO);
   }, [vaciarRecursos, borrarChatDisco]);
 
-  const cliente = useMemo(
-    () => (sesion && !apagado ? crearCliente({ url: sesion.url, token: sesion.token, fetch: fetchRest, alRevocar: () => void perderSesion() }) : null),
-    [sesion, apagado, perderSesion],
-  );
+  const cliente = useMemo(() => {
+    if (!sesion || apagado) return null;
+    /* Solo el 401 del cliente vigente borra la sesión: una petición que salió con la de antes
+       (p. ej. tras el aviso de permisos, ya emparejado otra vez) no puede llevarse la nueva. */
+    const c: Cliente = crearCliente({ url: sesion.url, token: sesion.token, fetch: fetchRest, alRevocar: () => {
+      if (clienteRef.current === c) void perderSesion();
+    } });
+    return c;
+  }, [sesion, apagado, perderSesion]);
   clienteRef.current = cliente;
 
   /* lo guardado en el disco, para no esperar a la red al arrancar */
@@ -322,7 +325,8 @@ export function ConexionProvider({ children, apagado = false }: { children: Reac
       await deCola();
       try {
         const h = await cliente.historial({ limite: 50 });
-        if (vivo && g && reconciliar(g.ultimoSeq, h.ultimo_seq) === "descartar") {
+        const primero = h.eventos.reduce<number | null>((m, r) => (typeof r.seq === "number" && (m === null || r.seq < m) ? r.seq : m), null);
+        if (vivo && g && reconciliar(g.ultimoSeq, h.ultimo_seq, primero) === "descartar") {
           dispatch({ tipo: "reiniciar" });
           await deCola();
           dispatch({ tipo: "historial", eventos: h.eventos, ultimoSeq: h.ultimo_seq });
@@ -358,7 +362,7 @@ export function ConexionProvider({ children, apagado = false }: { children: Reac
           return;
         }
         if (evento.tipo === "conexion") {
-          avisarConexion(evento.datos);
+          avisarConexion();
           return;
         }
         if (evento.tipo === "actualizacion") {
@@ -449,16 +453,18 @@ export function ConexionProvider({ children, apagado = false }: { children: Reac
     return () => { vivo = false; clearTimeout(timer); };
   }, [cliente, activa, pendientes]);
 
-  /* reloj de las barras de Deshacer: solo corre mientras hay alguna */
+  /* las barras de Deshacer que vencen: un solo aviso a la hora de la primera (la cuenta atrás
+     que se ve la lleva la propia barra, `useAhoraReal`), no un tick global cada 200 ms */
+  const vence = useMemo(() => {
+    let m = Infinity;
+    for (const i of v.items) if (i.clase === "aprobacion" && i.st === "cuenta") m = Math.min(m, i.hasta ?? 0);
+    return m;
+  }, [v.items]);
   useEffect(() => {
-    if (!v.barras.length) return;
-    const iv = setInterval(() => {
-      const t = Date.now();
-      setAhora(t);
-      dispatch({ tipo: "reloj", ahora: t });
-    }, 200);
-    return () => clearInterval(iv);
-  }, [v.barras.length]);
+    if (vence === Infinity) return;
+    const tm = setTimeout(() => dispatch({ tipo: "reloj", ahora: Date.now() }), Math.max(0, vence - Date.now()) + 16);
+    return () => clearTimeout(tm);
+  }, [vence]);
 
   const emparejar = useCallback(async (o: { url: string; codigo: string; nombre: string }) => {
     const s = await emparejarYGuardar(o);
@@ -514,7 +520,6 @@ export function ConexionProvider({ children, apagado = false }: { children: Reac
         }
         const r = que === "deshacer" ? await cliente.deshacer(id) : await cliente.decidir(id, que, confirmacion);
         dispatch({ tipo: "aprobacion", id, respuesta: r, ahora: Date.now() });
-        setAhora(Date.now());
       } catch (e) {
         dispatch({ tipo: "fallo_aprobacion", id, error: textoDeError(e) });
         if (e instanceof NoAutorizado && !e.revocado) comprobarToken();
@@ -542,11 +547,13 @@ export function ConexionProvider({ children, apagado = false }: { children: Reac
     [cliente],
   );
 
+  /* una página hacia atrás; si la caja ya no tiene nada (lo podó), no se vuelve a pedir */
   const cargarAnteriores = useCallback(async () => {
-    if (!cliente || estado.primerSeq === null || estado.primerSeq <= 1) return;
-    const h = await cliente.historial({ antes: estado.primerSeq, limite: 50 });
-    dispatch({ tipo: "historial", eventos: h.eventos, ultimoSeq: h.ultimo_seq });
-  }, [cliente, estado.primerSeq]);
+    const antes = estado.primerSeq;
+    if (!cliente || antes === null || antes <= 1 || estado.sinAnteriores) return;
+    const h = await cliente.historial({ antes, limite: 50 });
+    dispatch({ tipo: "historial", eventos: h.eventos, ultimoSeq: h.ultimo_seq, antes });
+  }, [cliente, estado.primerSeq, estado.sinAnteriores]);
 
   const valorSesion = useMemo<SesionValor>(
     () => ({ fase, sesion, revocada, cliente, instancia, conectado, linea, emparejar, olvidar }),
@@ -584,7 +591,7 @@ export function ConexionProvider({ children, apagado = false }: { children: Reac
         <AccionesChatCtx.Provider value={acciones}>
           <ChatCtx.Provider value={valorChat}>
             <NavRealCtx.Provider value={valorNav}>
-              <AhoraCtx.Provider value={ahora}>{children}</AhoraCtx.Provider>
+              {children}
             </NavRealCtx.Provider>
           </ChatCtx.Provider>
         </AccionesChatCtx.Provider>
@@ -639,9 +646,16 @@ export function useNavegadorReal(): NavegadorRealValor | null {
   return useContext(NavRealCtx);
 }
 
-/** La hora de las barras de Deshacer en modo real; corre cada 200 ms solo mientras hay alguna. */
-export function useAhoraReal(): number {
-  return useContext(AhoraCtx);
+/** La hora de las barras de Deshacer en modo real: corre cada 200 ms solo mientras `activo` (hay alguna), en quien la lee. */
+export function useAhoraReal(activo: boolean): number {
+  const [ahora, setAhora] = useState(() => Date.now());
+  useEffect(() => {
+    setAhora(Date.now());
+    if (!activo) return;
+    const iv = setInterval(() => setAhora(Date.now()), 200);
+    return () => clearInterval(iv);
+  }, [activo]);
+  return ahora;
 }
 
 export type Recurso<T> = { datos: T | null; cargando: boolean; error: string | null; recargar: () => Promise<void> };

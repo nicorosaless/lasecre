@@ -16,7 +16,9 @@ una aprobación deshecha no ejecutó nada y una aprobada, una sola vez).
 
 Para el onboarding en directo (pruebas/limpia/onboarding-issues.sh): con
 `FALSO_COMPOSIO_SIN=gmail,googlecalendar` esas apps empiezan sin conectar, y
-`POST /e2e/conectar/<app>` hace como que la persona aceptó en Google.
+`POST /e2e/conectar/<app>` hace como que la persona aceptó en Google. Con
+`FALSO_COMPOSIO_WEB=http://host:puerto`, el enlace de consentimiento es una página de aquí
+que acepta sola y vuelve a la app (`callback_url`), para probarlo en el simulador.
 """
 from __future__ import annotations
 
@@ -27,12 +29,13 @@ import threading
 from collections import Counter
 from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 CLAVE = "clave-falsa-composio"
 APPS = ("gmail", "googlecalendar")
 _SIN = {a for a in os.environ.get("FALSO_COMPOSIO_SIN", "").split(",") if a}
 CONECTADAS = [a for a in APPS if a not in _SIN]
+WEB = os.environ.get("FALSO_COMPOSIO_WEB", "").rstrip("/")
 EJECUTADAS: Counter = Counter()
 _CERROJO = threading.Lock()
 
@@ -95,11 +98,23 @@ class Manejador(BaseHTTPRequestHandler):
         self._json(401, {"error": {"message": "invalid api key"}})
         return False
 
+    def _consentir(self, app: str, volver: str) -> None:
+        with _CERROJO:
+            if app not in CONECTADAS:
+                CONECTADAS.append(app)
+        self.send_response(302)
+        self.send_header("Location", volver)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):
-        if not self._autorizado():
-            return
         url = urlsplit(self.path)
         consulta = parse_qs(url.query)
+        if WEB and url.path.startswith("/e2e/consentir/"):
+            self._consentir(url.path.rsplit("/", 1)[1], consulta["volver"][0])
+            return
+        if not self._autorizado():
+            return
         if url.path == "/api/v3.1/auth_configs":
             app = (consulta.get("toolkit_slug") or [None])[0]
             apps = [app] if app else list(APPS)
@@ -125,11 +140,16 @@ class Manejador(BaseHTTPRequestHandler):
         except ValueError:
             cuerpo = {}
         ruta = urlsplit(self.path).path
-        if ruta == "/api/v3.1/auth_configs":
+        if not cuerpo and ruta.startswith("/api/v3.1/"):   # como el de verdad: con permiso, falta el cuerpo
+            self._json(400, {"error": {"slug": "HTTP_BadRequest", "status": 400}})
+        elif ruta == "/api/v3.1/auth_configs":
             app = ((cuerpo.get("toolkit") or {}).get("slug")) or "app"
             self._json(201, {"auth_config": {"id": f"ac_{app}"}, "toolkit": {"slug": app}})
         elif ruta == "/api/v3.1/connected_accounts/link":
-            self._json(201, {"redirect_url": "https://connect.composio.invalid/link/e2e",
+            app = str(cuerpo.get("auth_config_id") or "ac_app").removeprefix("ac_")
+            enlace = (f"{WEB}/e2e/consentir/{app}?volver={quote(str(cuerpo.get('callback_url') or ''), safe='')}"
+                      if WEB else "https://connect.composio.invalid/link/e2e")
+            self._json(201, {"redirect_url": enlace,
                              "connected_account_id": "ca_nueva"})
         elif ruta == "/api/v3/org/consumer/project/resolve":
             self._json(200, {"id": "proj_e2e", "name": "naru-e2e"})

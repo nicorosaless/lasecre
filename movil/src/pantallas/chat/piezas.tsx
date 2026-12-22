@@ -11,9 +11,9 @@ import { corteVisible, inicioRevelado, revelar, type Revelado } from "../../esta
 import { useTema } from "../../tema/apariencia";
 import { R } from "../../tema/tokens";
 import { Baldosa, Boton, F, Interruptor, Tarjeta, Pulsable, VeloPulsado, alSoltar, type Haptica } from "../../ui/base";
-import { CAMPO } from "../../ui/compositor";
+import { botonesCompositor, CAMPO } from "../../ui/compositor";
 import { Icono, type NombreIcono } from "../../ui/Icono";
-import { analizar, recortar } from "../../ui/markdown";
+import { analizarVivo, recortar, vacioVivo, type Vivo } from "../../ui/markdown";
 import { Markdown } from "../../ui/Markdown";
 import type { Mantener } from "./Fallo";
 
@@ -55,6 +55,8 @@ export function Burbuja({ yo, texto, children, mantener }: { yo: boolean; texto?
 
 /** Cuánto dura el fundido de lo recién revelado. */
 const FUNDIDO_MS = 140;
+/** Como mucho 20 repintados por segundo mientras se revela: el Markdown entero se vuelve a montar en cada uno. */
+const REPINTAR_MS = 50;
 
 /**
  * La burbuja de Naru. Si nace mientras se escribe (`vivo`), revela su texto con
@@ -70,7 +72,12 @@ export function BurbujaNaru({ texto, vivo, cont, mantener }: { texto: string; vi
   const previo = useRef("");
   const fresco = useRef({ desde: 0, hasta: 0 });
   const [, repintar] = useState(0);
-  const bloques = useMemo(() => analizar(texto), [texto]);
+  /* mientras crece, solo se vuelve a leer el bloque abierto (`analizarVivo`) */
+  const vivoMd = useRef<Vivo>(vacioVivo());
+  const bloques = useMemo(() => {
+    vivoMd.current = analizarVivo(vivoMd.current, texto);
+    return vivoMd.current.bloques;
+  }, [texto]);
   if (previo.current !== texto) {
     const inicio = inicioRevelado(previo.current, texto, r.current.n);
     if (inicio < r.current.n) r.current = { n: inicio, v: 0, para: inicio };
@@ -80,14 +87,19 @@ export function BurbujaNaru({ texto, vivo, cont, mantener }: { texto: string; vi
     if (!animar.current) return;
     let id = 0;
     let antes = performance.now();
+    let pintado = 0;
+    /* lo que se enseñó en el último repintado: el fundido va desde ahí */
+    let corteAntes = corteVisible(texto, r.current.n);
     let fin: ReturnType<typeof setTimeout> | undefined;
     const tick = (ahora: number) => {
-      const corteAntes = corteVisible(texto, r.current.n);
       r.current = revelar(r.current, texto.length, ahora - antes);
       antes = ahora;
       const corte = corteVisible(texto, r.current.n);
-      if (corte !== corteAntes) {
+      const acabado = r.current.n >= texto.length;
+      if (corte !== corteAntes && (acabado || ahora - pintado >= REPINTAR_MS)) {
         if (ahora >= fresco.current.hasta) fresco.current = { desde: corteAntes, hasta: ahora + FUNDIDO_MS };
+        corteAntes = corte;
+        pintado = ahora;
         repintar((x) => x + 1);
       }
       if (r.current.n < texto.length) id = requestAnimationFrame(tick);
@@ -647,23 +659,27 @@ export function Compositor({
         scrollEnabled
         style={{ flex: 1, ...F.cuerpo, color: t.t1, paddingTop: CAMPO.relleno, paddingBottom: CAMPO.relleno, paddingHorizontal: 4, minHeight: CAMPO.min, maxHeight: CAMPO.max }}
       />
-      {pararTarea && !ocupado ? <BotonCirculoAccion label={pararTarea.label} onPress={pararTarea.onPress} icono="stop" /> : null}
-      {ocupado ? (
-        <BotonCirculoAccion label="Parar" onPress={onParar} icono="stop" />
-      ) : hay ? (
-        <BotonCirculoAccion label={bloqueado ? "Enviar, cuando acaben los adjuntos" : "Enviar"} onPress={enviar} icono="up" desactivado={bloqueado} haptica="enviar" />
-      ) : dictar ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Dictar"
-          onPress={onDictar}
-          hitSlop={TOQUE}
-          style={{ width: BOTON, height: CAMPO.min, alignItems: "center", justifyContent: "center" }}
-        >
-          <Icono n="mic" size={21} color={t.t2} />
-        </Pressable>
-      ) : (
-        <View style={{ width: BOTON, height: CAMPO.min }} />
+      {botonesCompositor({ ocupado, hay, dictar, pararTarea: !!pararTarea }).map((b) =>
+        b === "parar" ? (
+          <BotonCirculoAccion key={b} label="Parar" onPress={onParar} icono="stop" />
+        ) : b === "pararTarea" && pararTarea ? (
+          <BotonCirculoAccion key={b} label={pararTarea.label} onPress={pararTarea.onPress} icono="stop" />
+        ) : b === "enviar" ? (
+          <BotonCirculoAccion key={b} label={bloqueado ? "Enviar, cuando acaben los adjuntos" : "Enviar"} onPress={enviar} icono="up" desactivado={bloqueado} haptica="enviar" />
+        ) : b === "dictar" ? (
+          <Pressable
+            key={b}
+            accessibilityRole="button"
+            accessibilityLabel="Dictar"
+            onPress={onDictar}
+            hitSlop={TOQUE}
+            style={{ width: BOTON, height: CAMPO.min, alignItems: "center", justifyContent: "center" }}
+          >
+            <Icono n="mic" size={21} color={t.t2} />
+          </Pressable>
+        ) : (
+          <View key={b} style={{ width: BOTON, height: CAMPO.min }} />
+        ),
       )}
       </>}
     </View>

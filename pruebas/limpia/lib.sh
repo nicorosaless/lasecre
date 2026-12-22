@@ -26,13 +26,15 @@ imagen() {
 }
 
 # El worktree tal cual (también lo no commiteado) como bundle de git con una
-# sola rama, sin tocar el índice ni las ramas del repo.
+# sola rama, sin tocar el índice ni las ramas del repo. Sin la capa de la instancia del
+# autor (config/instancia), que no sale al repo público; con LIMPIA_CON_CAPA=1, entera.
 bundle() { # bundle <destino> → imprime el nombre de la rama
   local destino="$1" indice rama arbol commit
   indice="$(mktemp)"
   rama="limpia-$$"
   GIT_INDEX_FILE="$indice" git -C "$LIMPIA_REPO" read-tree HEAD
   GIT_INDEX_FILE="$indice" git -C "$LIMPIA_REPO" add -A
+  [ "${LIMPIA_CON_CAPA:-}" = 1 ] || GIT_INDEX_FILE="$indice" git -C "$LIMPIA_REPO" rm -rq --cached --ignore-unmatch config/instancia
   arbol="$(GIT_INDEX_FILE="$indice" git -C "$LIMPIA_REPO" write-tree)"
   rm -f "$indice"
   commit="$(git -C "$LIMPIA_REPO" commit-tree "$arbol" -p HEAD -m "pasada limpia")"

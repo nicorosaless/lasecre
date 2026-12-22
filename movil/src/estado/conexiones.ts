@@ -209,7 +209,8 @@ const SLUG_SIMPLE: Record<string, string> = { twitter: "x", perplexityai: "perpl
 const TONOS = ["#2B7D6F", "#006FDE", "#4F46E5", "#7E3AF2", "#C2185B", "#C2410C", "#B91C1C", "#3F3F46"];
 export function inicial(nombre: string): Marca {
   const limpio = nombre.trim();
-  const letra = (limpio.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase();
+  // «El Racó» es la R, no la E de su artículo.
+  const letra = (limpio.replace(/^(el|la|els|les|los|las) /i, "").match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase();
   let h = 0;
   for (const c of limpio.toLowerCase()) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return { tipo: "inicial", letra, tono: TONOS[h % TONOS.length]! };

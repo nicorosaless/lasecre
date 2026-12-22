@@ -13,7 +13,10 @@ Una actualización: elegir la versión del canal (índice → manifiesto firmado
 `ssh-keygen -Y`), prepararla sin tocar lo que corre, cambiar `actual`,
 regenerar las unidades (`secre setup servicios` de la versión nueva; systemd
 de usuario o launchd, `lasecre/unidades.py`),
-reiniciar y probar la salud. Si la salud falla, `actual` vuelve a la de antes,
+reiniciar y probar la salud: las unidades en marcha, `/salud` del enlace y, si
+la versión de antes lo tenía, el plugin de la secre latiendo dentro del gateway
+nuevo (`caidas.plugin_en_gateway`; un Hermes que no carga el plugin contesta
+igual y deja el chat mudo, incidente del 20-12-2026). Si la salud falla, `actual` vuelve a la de antes,
 se restaura la instantánea si la hubo, se reinicia, y la versión queda marcada
 como mala en esta máquina.
 
@@ -49,6 +52,8 @@ CANALES = ("nightly", "estable")
 NAMESPACE = "lasecre-version"
 IDENTIDAD = "lasecre"
 UNIDADES = ("lasecre-gateway.service", "lasecre-enlace.service")
+GATEWAY = UNIDADES[0]
+SIN_PLUGIN = "el gateway arrancó sin el plugin de la secre"
 FICHERO_ESTADO = "actualizacion.json"
 HISTORIAL = 20
 FASES = ("buscando", "bajando", "preparando", "esperando", "cambiando", "probando",
@@ -273,6 +278,12 @@ class Sistema:
         if not isinstance(datos, dict) or datos.get("ok") is not True:
             return False
         return huella is None or datos.get("instancia") in (None, huella)
+
+    def plugin(self, raiz: Path, pid: int) -> bool:
+        """El plugin de la secre late dentro del gateway `pid` (`caidas.plugin_en_gateway`)."""
+        from lasecre import caidas
+
+        return caidas.plugin_en_gateway(raiz, pid) is True
 
     def unidad(self, nombre: str) -> dict:
         return self.gestor.estado(nombre)
@@ -527,8 +538,12 @@ class Actualizador:
             raise ErrorActualizar("secre setup servicios falla con esta versión")
         self.sis.gestor.reiniciar_tras_cambio(list(UNIDADES))
 
-    def probar(self, vdir: Path, errores_antes: set[str] | None) -> str:
-        """'' si la versión está sana; si no, el motivo."""
+    def _plugin_vivo(self) -> bool:
+        return self.sis.plugin(self.raiz, self.sis.unidad(GATEWAY)["pid"])
+
+    def probar(self, vdir: Path, errores_antes: set[str] | None, exigir_plugin: bool = False) -> str:
+        """'' si la versión está sana; si no, el motivo. Con `exigir_plugin`, el
+        gateway reiniciado tiene que llevar dentro el plugin de la secre."""
         limite = self.sis.reloj() + self.op.arranque_s
         destino = os.path.realpath(vdir)
         while True:
@@ -536,7 +551,9 @@ class Actualizador:
             enlace = unidades["lasecre-enlace.service"]
             listo = (all(u["activa"] for u in unidades.values())
                      and os.path.realpath(self.sis.cwd(enlace["pid"]) or "/") == destino
-                     and self.sis.salud(self.puerto, self._huella()))
+                     and self.sis.salud(self.puerto, self._huella())
+                     and (not exigir_plugin
+                          or self.sis.plugin(self.raiz, unidades[GATEWAY]["pid"])))
             if listo:
                 break
             if self.sis.reloj() >= limite:
@@ -545,7 +562,9 @@ class Actualizador:
                     return f"no arranca: {', '.join(caidas)}"
                 if os.path.realpath(self.sis.cwd(enlace["pid"]) or "/") != destino:
                     return "el enlace no corre la versión nueva"
-                return "/salud no responde"
+                if not self.sis.salud(self.puerto, self._huella()):
+                    return "/salud no responde"
+                return SIN_PLUGIN
             self.sis.esperar(self.op.paso_s)
         base = {u: d["reinicios"] for u, d in unidades.items()}
         fin = self.sis.reloj() + self.op.ventana_s
@@ -557,6 +576,8 @@ class Actualizador:
                     return f"{u} se reinicia sola"
         if not self.sis.salud(self.puerto, self._huella()):
             return "/salud deja de responder"
+        if exigir_plugin and not self._plugin_vivo():
+            return SIN_PLUGIN
         if errores_antes is not None:
             despues = self._doctor_errores(vdir)
             nuevos = sorted((despues or set()) - errores_antes) if despues is not None else ["doctor"]
@@ -632,6 +653,9 @@ class Actualizador:
     def _cambiar(self, version: str, vdir: Path, previa: str | None, esquema_nuevo: int) -> dict:
         previa_dir = self.disp.vdir(previa) if previa else None
         errores_antes = self._doctor_errores(previa_dir) if previa_dir else None
+        # Como con el doctor, solo cuenta lo que empeora: si el gateway de antes
+        # no llevaba el plugin, a la nueva no se le exige.
+        plugin_antes = self._plugin_vivo()
         esquema_previo = int(self.disp.info(previa).get("esquema") or 0) if previa else 0
         try:
             instantanea = self._instantanea(previa) if previa and esquema_nuevo > esquema_previo else None
@@ -652,7 +676,7 @@ class Actualizador:
                 motivo = str(exc)
         if not motivo:
             self._fase("probando", version)
-            motivo = self.probar(vdir, errores_antes)
+            motivo = self.probar(vdir, errores_antes, exigir_plugin=plugin_antes)
         if not motivo:
             entrada = self._registrar(version, "hecho", "", previa or "")
             est = self.estado()
@@ -661,9 +685,10 @@ class Actualizador:
             self._podar()
             self.avisar(f"La secre se ha actualizado a {version}.")
             return {"ok": True, **entrada}
-        return self._volver(version, previa, instantanea, motivo)
+        return self._volver(version, previa, instantanea, motivo, exigir_plugin=plugin_antes)
 
-    def _volver(self, version: str, previa: str | None, instantanea: Path | None, motivo: str) -> dict:
+    def _volver(self, version: str, previa: str | None, instantanea: Path | None, motivo: str,
+                exigir_plugin: bool = False) -> dict:
         if not previa:
             entrada = self._registrar(version, "error", motivo)
             return {"ok": False, **entrada}
@@ -673,7 +698,7 @@ class Actualizador:
             self._restaurar(instantanea)
         try:
             self._activar(self.disp.vdir(previa))
-            sigue_mal = self.probar(self.disp.vdir(previa), None)
+            sigue_mal = self.probar(self.disp.vdir(previa), None, exigir_plugin=exigir_plugin)
         except ErrorActualizar as exc:
             sigue_mal = str(exc)
         if sigue_mal:

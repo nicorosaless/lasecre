@@ -103,6 +103,7 @@ export function Markdown({ bloques, color }: { bloques: readonly Bloque[]; color
   return (
     <View>
       {bloques.map((b, i) => {
+        const cita = b.cita ? { borderLeftWidth: 3, borderLeftColor: t.t3, paddingLeft: 10 } : null;
         const arriba = i === 0 ? 0 : b.junto ? (b.k === "item" && bloques[i - 1]?.k === "item" ? 4 : 6) : 12;
         if (b.k === "codigo")
           return (
@@ -114,15 +115,23 @@ export function Markdown({ bloques, color }: { bloques: readonly Bloque[]; color
           );
         if (b.k === "item")
           return (
-            <View key={i} style={{ marginTop: arriba, flexDirection: "row", gap: 6 }}>
+            <View key={i} style={[{ marginTop: cita ? 0 : arriba, paddingTop: cita ? arriba : 0, flexDirection: "row", gap: 6 }, cita]}>
               <Text style={[F.cuerpo, { color, minWidth: b.marca === "•" ? 10 : 18, fontVariant: ["tabular-nums"] }]}>{b.marca}</Text>
               <Text style={[F.cuerpo, { color, flexShrink: 1 }]}>{linea(b.trozos)}</Text>
             </View>
           );
-        return (
-          <Text key={i} style={[F.cuerpo, { color, marginTop: arriba }]}>
+        const parrafo = (
+          <Text key={i} style={[F.cuerpo, { color, marginTop: cita ? 0 : arriba }]}>
             {linea(b.trozos)}
           </Text>
+        );
+        if (!cita) return parrafo;
+        // La raya sigue entre los párrafos de la misma cita: el hueco va por dentro.
+        const sigue = !!bloques[i - 1]?.cita;
+        return (
+          <View key={i} style={[cita, { marginTop: sigue ? 0 : arriba, paddingTop: sigue ? arriba : 0 }]}>
+            {parrafo}
+          </View>
         );
       })}
     </View>

@@ -1,4 +1,3 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { DarkTheme, DefaultTheme, NavigationContainer, type Theme } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { StatusBar } from "expo-status-bar";
@@ -9,27 +8,27 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { Actualizaciones } from "./actualizar/Actualizaciones";
-import { analizarEnlace } from "./api/sesion";
+import { analizarEnlace, type Oferta } from "./api/enlace";
 import { Principal } from "./cromo/Principal";
-import { CLAVE_BIENVENIDA, quePintar } from "./estado/bienvenida";
 import { ChatProvider, ChatRealProvider } from "./estado/chat";
 import { FallosProvider, HojasBurbujaProvider } from "./pantallas/chat/Fallo";
 import { DemoProvider, useDemo } from "./estado/demo";
 import { ModoProvider, useModo } from "./estado/modo";
+import { ensenarOnboarding, leerOnboarding } from "./estado/onboarding";
 import { PestanaProvider } from "./estado/pestana";
 import { NavegadorProvider, NavegadorRealProvider, useAccionesNavegador } from "./estado/navegador";
-import { ConexionProvider, useInstancia, useSesion } from "./estado/real";
+import { ConexionProvider, useClienteReal, useInstancia, useSesion, type FaseSesion } from "./estado/real";
 import type { Rutas } from "./navegacion";
 import { AparienciaPantalla, DemoPantalla } from "./pantallas/Apariencia";
-import { Bienvenida, BienvenidaPantalla } from "./pantallas/Bienvenida";
+import { BienvenidaPantalla } from "./pantallas/Bienvenida";
 import { ConfiguracionPantalla, DispositivosPantalla } from "./pantallas/Configuracion";
-import { EmparejarPantalla } from "./pantallas/Emparejar";
+import { Entrada, EntradaPantalla } from "./pantallas/Entrada";
 import { ConexionesPantalla, FichaPantalla, OrdenadorPantalla, SecretoHoja } from "./pantallas/Conexiones";
 import { ActividadHoja, EditorHoja } from "./pantallas/Hojas";
 import { LiveActivityPantalla } from "./pantallas/LiveActivity";
 import { LlamadaPantalla, PreviaPantalla } from "./pantallas/Llamada";
 import { NavegadorPantalla } from "./pantallas/Navegador";
-import { OnboardingPantalla } from "./pantallas/Onboarding";
+import { OnboardingPantalla } from "./pantallas/onboarding/Onboarding";
 import { ActualizarPantalla } from "./pantallas/Actualizar";
 import { InformesPantalla } from "./pantallas/Informes";
 import { AparienciaProvider, useApariencia } from "./tema/apariencia";
@@ -37,7 +36,10 @@ import { MenuProvider } from "./ui/menu";
 
 const Pila = createNativeStackNavigator<Rutas>();
 
-function Navegacion() {
+/** Recién emparejado: el onboarding ya abierto encima del chat, sin que se vea el chat antes. */
+const CON_ONBOARDING = { index: 1, routes: [{ name: "Principal" }, { name: "Onboarding" }] };
+
+function Navegacion({ conOnboarding = false }: { conOnboarding?: boolean }) {
   const { tema: t, listo } = useApariencia();
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(t.bg).catch(() => {});
@@ -48,7 +50,7 @@ function Navegacion() {
   }, [t]);
   if (!listo) return null;
   return (
-    <NavigationContainer theme={tema}>
+    <NavigationContainer theme={tema} initialState={conOnboarding ? CON_ONBOARDING : undefined}>
       <StatusBar style={t.modo === "oscuro" ? "light" : "dark"} />
       <Pila.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: t.bg } }}>
         <Pila.Screen name="Principal" component={Principal} />
@@ -63,7 +65,10 @@ function Navegacion() {
         <Pila.Screen name="Apariencia" component={AparienciaPantalla} />
         <Pila.Screen name="Bienvenida" component={BienvenidaPantalla} options={{ presentation: "fullScreenModal" }} />
         <Pila.Screen name="Demo" component={DemoPantalla} />
-        <Pila.Screen name="Onboarding" component={OnboardingPantalla} options={{ presentation: "fullScreenModal", gestureEnabled: false }} />
+        <Pila.Screen name="Entrada">{({ route }) => <EntradaPantalla escena={route.params.escena} />}</Pila.Screen>
+        <Pila.Screen name="Onboarding" options={{ presentation: "fullScreenModal", gestureEnabled: false }}>
+          {({ route }) => <OnboardingPantalla escena={route.params?.escena} />}
+        </Pila.Screen>
         <Pila.Screen name="Actualizar" component={ActualizarPantalla} />
         <Pila.Screen name="Informes" component={InformesPantalla} />
         <Pila.Screen name="Previa" component={PreviaPantalla} />
@@ -88,7 +93,7 @@ function Navegacion() {
   );
 }
 
-/** Fuera del navegador de pantallas (espera y Emparejar): el fondo y la barra de estado del tema. */
+/** Fuera del navegador de pantallas (espera y Entrada): el fondo y la barra de estado del tema. */
 function Marco({ children }: { children?: ReactNode }) {
   const { tema: t, listo } = useApariencia();
   useEffect(() => {
@@ -125,37 +130,16 @@ function NavegadorSegunInstancia() {
   return null;
 }
 
-/** La marca `naru.bienvenida.v1`: `null` mientras se lee. Si el almacenamiento falla, la app sigue. */
-function useMarcaBienvenida() {
-  const [vista, setVista] = useState<boolean | null>(null);
-  useEffect(() => {
-    AsyncStorage.getItem(CLAVE_BIENVENIDA)
-      .then((v) => setVista(v === "1"))
-      .catch(() => setVista(false));
-  }, []);
-  const marcar = useCallback(() => {
-    setVista(true);
-    AsyncStorage.setItem(CLAVE_BIENVENIDA, "1").catch(() => {});
-  }, []);
-  return { vista, marcar };
-}
-
-type Oferta = { url: string; codigo: string };
-
 /**
- * El enlace `secre://emparejar…` (QR o toque), al arrancar o con la app abierta. Vive aquí y no
- * en Emparejar para decidir si va antes la bienvenida. `hubo`: llegó uno en esta ejecución.
- * Con sesión no se usa (como antes): se descarta para que no reaparezca al desemparejar.
+ * El enlace `secre://emparejar…` (QR o toque), al arrancar o con la app abierta. Con sesión no se
+ * usa: se descarta para que no reaparezca al desemparejar.
  */
-function useEnlaceEmparejar(fase: "cargando" | "sin" | "lista") {
+function useEnlaceEmparejar(fase: FaseSesion) {
   const [oferta, setOferta] = useState<Oferta | null>(null);
-  const [hubo, setHubo] = useState(false);
   useEffect(() => {
     const abrir = (url: string | null | undefined) => {
       const o = url ? analizarEnlace(url) : null;
-      if (!o) return;
-      setOferta({ url: o.url, codigo: o.codigo });
-      setHubo(true);
+      if (o) setOferta(o);
     };
     Linking.getInitialURL().then(abrir).catch(() => {});
     const sub = Linking.addEventListener("url", (e) => abrir(e.url));
@@ -165,50 +149,62 @@ function useEnlaceEmparejar(fase: "cargando" | "sin" | "lista") {
     if (fase === "lista" && oferta) setOferta(null);
   }, [fase, oferta]);
   const usar = useCallback(() => setOferta(null), []);
-  return { oferta, hubo, usar };
+  return { oferta, usar };
+}
+
+/** Lo que se espera al servidor recién emparejado antes de enseñar el chat igualmente. */
+const ESPERA_ONBOARDING_MS = 5000;
+
+/**
+ * Si al emparejar en esta ejecución toca el onboarding: `null` mientras se pregunta. Quien ya tenía
+ * sesión entra directo y, si le falta acabarlo, se lo abre `Principal`.
+ */
+function useOnboardingTrasEmparejar(fase: FaseSesion): boolean | null {
+  const cliente = useClienteReal();
+  const [toca, setToca] = useState<boolean | null>(false);
+  useEffect(() => {
+    if (fase === "sin") setToca(null);
+  }, [fase]);
+  useEffect(() => {
+    if (fase !== "lista" || toca !== null || !cliente) return;
+    let vivo = true;
+    const decidir = (v: boolean) => {
+      if (vivo) setToca(v);
+    };
+    const tope = setTimeout(() => decidir(false), ESPERA_ONBOARDING_MS);
+    cliente.onboarding().then((r) => decidir(ensenarOnboarding(leerOnboarding(r))), () => decidir(false));
+    return () => {
+      vivo = false;
+      clearTimeout(tope);
+    };
+  }, [fase, toca, cliente]);
+  return toca;
 }
 
 /**
- * Qué se pinta: la demo si está encendida («Datos de demostración»); si no, `quePintar`:
- * esperando el Keychain, la bienvenida la primera vez, Emparejar (también tras revocar, con su
- * aviso), los pasos 1–4 tras emparejar por enlace sin haberla visto, o la app contra el backend.
+ * Qué se pinta: la demo si está encendida («Datos de demostración»); si no, esperando el Keychain,
+ * la entrada (bienvenida, escáner o código) sin sesión, o la app contra el servidor.
  */
 function Puerta() {
   const { demo, listo } = useModo();
   const { fase } = useSesion();
-  const { vista, marcar } = useMarcaBienvenida();
   const enlace = useEnlaceEmparejar(fase);
-  const [explicarQr, setExplicarQr] = useState(false);
+  const onboarding = useOnboardingTrasEmparejar(fase);
   if (!listo) return <Esperando />;
   if (demo) return <Navegacion />;
-  const pintar = quePintar({ vista, sesion: fase, enlace: enlace.hubo });
-  if (pintar === "esperando") return <Esperando />;
-  if (pintar === "bienvenida" || pintar === "bienvenida-corta")
+  if (fase === "sin")
     return (
       <Marco>
-        <Bienvenida
-          conConectar={pintar === "bienvenida"}
-          alAcabar={marcar}
-          alEscanear={() => {
-            setExplicarQr(true);
-            marcar();
-          }}
-          alCodigo={marcar}
-        />
+        <Entrada oferta={enlace.oferta} alUsarOferta={enlace.usar} />
       </Marco>
     );
-  if (pintar === "emparejar")
-    return (
-      <Marco>
-        <EmparejarPantalla oferta={enlace.oferta} alUsarOferta={enlace.usar} explicarQr={explicarQr} />
-      </Marco>
-    );
+  if (fase === "cargando" || onboarding === null) return <Esperando />;
   return (
     <ChatRealProvider>
       <FallosProvider>
         <NavegadorSegunInstancia />
         <NavegadorRealProvider>
-          <Navegacion />
+          <Navegacion conOnboarding={onboarding} />
         </NavegadorRealProvider>
       </FallosProvider>
       {/* OTA de la app y si encaja con el ordenador (contratos-app §6): encima de todo */}

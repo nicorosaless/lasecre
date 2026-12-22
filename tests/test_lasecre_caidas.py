@@ -194,3 +194,74 @@ def test_reconectar_con_la_secre_bien_solo_prueba_las_conexiones(caja):
 def test_reconectar_pide_las_dos_llaves(caja, cabeceras):
     caja.puente.reiniciar_gateway = lambda: pytest.fail("no debía reiniciar")
     assert pedir(caja, "POST", "/api/reconectar", {"uid": UID}, cabeceras)[0] == 403
+
+
+# --- el latido no depende de lo que tarde una pasada ------------------------------------------
+
+def _vigilante_con_pasada_lenta(motor, monkeypatch, **extra):
+    """Un vigilante cuya primera pasada se queda esperando a una fuente. Devuelve (vigilante, soltar)."""
+    import threading
+
+    from lasecre.vigilante import Vigilante
+
+    class Interceptor:
+        almacen = motor.almacen
+        buzon = None
+
+    motor.almacen.sin_avisar = lambda ahora: []
+    motor.almacen.sesion = lambda: None
+    dentro, soltar = threading.Event(), threading.Event()
+
+    def pasada(ahora=None, *, todas=False):
+        dentro.set()
+        soltar.wait(5)
+        return []
+
+    monkeypatch.setattr(motor.motor, "pasada", pasada)
+    v = Vigilante(Interceptor(), lambda s, ses: None, reloj=lambda: motor.ahora, motor=motor.motor,
+                  cada_latido_s=0.01, **extra)
+    v.arrancar()
+    assert dentro.wait(5)
+    return v, soltar
+
+
+def _espera(condicion, segundos=2.0) -> bool:
+    import time
+
+    limite = time.monotonic() + segundos
+    while time.monotonic() < limite:
+        if condicion():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def test_una_pasada_lenta_no_para_el_latido(motor, monkeypatch):
+    """21-12-2026: la primera pasada tras actualizar tardó más de dos minutos, `secre doctor`
+    dijo «sin plugin» y la versión nueva, sana, se deshizo sola."""
+    v, soltar = _vigilante_con_pasada_lenta(motor, monkeypatch)
+    try:
+        motor.ahora = T0 + timedelta(minutes=5)     # la pasada sigue dentro
+        assert _espera(lambda: caidas.ultimo_latido(motor.raiz) == motor.ahora)
+    finally:
+        soltar.set()
+        v.parar()
+
+
+def test_un_hilo_atascado_deja_de_latir(motor, monkeypatch):
+    v, soltar = _vigilante_con_pasada_lenta(motor, monkeypatch, atasco_s=0.0)
+    try:
+        motor.ahora = T0 + timedelta(minutes=30)
+        assert not _espera(lambda: caidas.ultimo_latido(motor.raiz) == motor.ahora, 0.3)
+    finally:
+        soltar.set()
+        v.parar()
+
+
+def test_mantener_latido_no_tapa_el_hueco_del_proceso_de_antes(motor):
+    import json
+
+    (motor.raiz / caidas.LATIDO).write_text(json.dumps({"cuando": T0.isoformat(), "pid": -1}))
+    motor.ahora = T0 + timedelta(hours=8)
+    motor.motor.mantener_latido()
+    assert caidas.ultimo_latido(motor.raiz) == T0

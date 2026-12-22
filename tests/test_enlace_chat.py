@@ -483,7 +483,7 @@ def test_aprobaciones_invalidas(caja):
 def _plazos_de_prueba(raiz: Path):
     entregas = {
         "raco:PROP:p1": {"id": "PROP:p1", "fuente": "raco", "asignatura": "PROP",
-                         "titulo": "Entrega 1", "plazo_iso": "2026-12-20T23:59:00+01:00",
+                         "titulo": "Entrega 1", "plazo_iso": "2099-12-20T23:59:00+01:00",
                          "entregada": False, "url": "https://raco", "modificada_iso": None},
         "atenea:9": {"id": "9", "fuente": "atenea", "asignatura": "IA", "titulo": "Práctica",
                      "plazo_iso": "2026-12-10T12:00:00+01:00", "entregada": False,
@@ -766,3 +766,18 @@ def test_solo_recibe_peticion_de_codigo_el_iphone_vigente_incluso_en_vivo(caja):
     assert recibir(caja.auth) == b"event: estado"
     assert recibir(caja.iphone) == b"event: secreto"
     assert recibir(caja.iphone, True) == b"event: estado"
+
+
+def test_el_gateway_puede_avisar_de_una_nota_del_sistema_ya_guardada():
+    """La nota de «Has parado la respuesta» (tipo `sistema`) está en el diario con
+    su `seq`, como un `final`: el enlace la acepta para despertar el SSE al momento."""
+    from lasecre import chat_app
+
+    modulo = _modulo()
+    broker = chat_app.BrokerSSE()
+    codigo, respuesta = modulo.evento_interno(
+        {"tipo": "sistema", "datos": {"seq": 7, "tipo": "sistema", "texto": "Has parado la respuesta."}},
+        broker)
+    assert codigo == 200 and respuesta["ok"]
+    with pytest.raises(modulo.Invalido):
+        modulo.evento_interno({"tipo": "sistema", "datos": {"texto": "sin seq"}}, broker)

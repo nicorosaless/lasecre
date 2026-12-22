@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { buscarActualizacion, cambiarActualizacion, EsperaUnPoco, instalarActualizacion, NoLoTiene, reconectar, verActualizacion } from "../api/ordenador";
 import { aplicarEvento, enMarcha, leerActualizacion, type Canal, type CasoCompat, type EstadoActualizacion, type Fase } from "./actualizar";
 import { leerDormida, leerServicios, textoReconectado, type Dormida, type Servicios } from "./caidas";
+import { VERSION_ORDENADOR_DEMO as V } from "../datos/versionDemo";
 import { alActualizacion } from "./cambiosApp";
 import { useInstancia, useSesion } from "./real";
 
@@ -123,15 +124,15 @@ export function useEstadoOrdenador(enDemo: boolean): EstadoOrdenador {
 function actualizacionDemo(): EstadoActualizacion {
   return leerActualizacion({
     ok: true,
-    actual: { version: "0.9.2", canal: "estable", secuencia: 1 },
-    anterior: "0.9.1",
+    actual: { version: V.actual, canal: "estable", secuencia: 1 },
+    anterior: V.anterior,
     canal: "estable",
     automatico: true,
     fuente: true,
     fase: "hecho",
     version_en_curso: null,
-    disponible: { version: "0.9.3", canal: "estable", publicada: hace(13 * 60), comprobado: hace(95) },
-    ultimo: { version: "0.9.2", resultado: "hecho", cuando: hace(26 * 60), motivo: "", desde: "0.9.1" },
+    disponible: { version: V.nueva, canal: "estable", publicada: hace(13 * 60), comprobado: hace(95) },
+    ultimo: { version: V.actual, resultado: "hecho", cuando: hace(26 * 60), motivo: "", desde: V.anterior },
   })!;
 }
 

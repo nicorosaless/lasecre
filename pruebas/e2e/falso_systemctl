@@ -4,7 +4,8 @@
 Solo `--user`: `daemon-reload` (nada), `enable [--now] <u>…` y `start`
 (lanza `ExecStart` de `~/.config/systemd/user/<u>` con sus `Environment=` y
 `WorkingDirectory=`, en segundo plano, con el log en `$NARU_E2E_DIR/<u>.log`),
-`stop`, `is-active` (una línea por unidad, como el de verdad) y `restart`.
+`stop`, `show -p …`, `is-active` (una línea por unidad, como el de verdad) y `restart`.
+Un `.timer` no lanza nada (su servicio no corre en la demo): solo queda «active».
 """
 import os
 import shlex
@@ -19,11 +20,17 @@ DIR = Path(os.environ.get("NARU_E2E_DIR", "/tmp/naru-e2e"))
 
 
 def _pid(u):
+    if u.endswith(".timer"):
+        return 1 if (DIR / f"{u}.activo").exists() else None
     try:
         pid = int((DIR / f"{u}.pid").read_text())
         os.kill(pid, 0)
+        # Un zombi (muerto sin recoger) no cuenta como en marcha: si no, `restart`
+        # no vuelve a lanzarlo.
+        if Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z":
+            return None
         return pid
-    except (OSError, ValueError):
+    except (OSError, ValueError, IndexError):
         return None
 
 
@@ -45,6 +52,10 @@ def _leer(u):
 def arrancar(u):
     if _pid(u):
         return
+    if u.endswith(".timer"):
+        DIR.mkdir(parents=True, exist_ok=True)
+        (DIR / f"{u}.activo").write_text("")
+        return
     orden, entorno, cwd = _leer(u)
     DIR.mkdir(parents=True, exist_ok=True)
     log = open(DIR / f"{u}.log", "ab")
@@ -61,6 +72,9 @@ def parar(u):
     """SIGTERM al grupo y espera (como systemd, hasta 30 s) a que acabe."""
     pid = _pid(u)
     if not pid:
+        return
+    if u.endswith(".timer"):
+        (DIR / f"{u}.activo").unlink(missing_ok=True)
         return
     os.killpg(pid, signal.SIGTERM)
     for _ in range(300):
@@ -97,6 +111,15 @@ if orden == "restart":
     for u in unidades:
         parar(u)
         arrancar(u)
+    sys.exit(0)
+if orden == "show":
+    props = [resto[i + 1] for i, a in enumerate(resto[:-1]) if a == "-p"]
+    nombres = [u for i, u in enumerate(resto) if not u.startswith("-") and (i == 0 or resto[i - 1] != "-p")]
+    for u in nombres:
+        pid = _pid(u)
+        valores = {"ActiveState": "active" if pid else "inactive", "NRestarts": "0",
+                   "MainPID": str(pid if pid and not u.endswith(".timer") else 0), "Result": "success"}
+        print("\n".join(f"{p}={valores.get(p, '')}" for p in props or valores))
     sys.exit(0)
 if orden == "is-active":
     estados = ["active" if _pid(u) else "inactive" for u in unidades]

@@ -1,0 +1,3 @@
+# La app «La secre» de la FIB: su clave identifica a la app y no da acceso a los datos de nadie
+# (los tokens son de cada persona). Es pública a propósito.
+config/lasecre/raco-app.json:generic-api-key:3

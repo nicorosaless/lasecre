@@ -1,182 +1,136 @@
-import * as Clipboard from "expo-clipboard";
-import { useRef, useState } from "react";
-import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { Linking, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { COMANDO_INSTALAR, pasosBienvenida } from "../estado/bienvenida";
+import { COMANDO_INSTALAR, COMO_FUNCIONA } from "../estado/bienvenida";
 import { useNav } from "../navegacion";
-import { useTema } from "../tema/apariencia";
-import { R } from "../tema/tokens";
-import { Boton, Enlace, F, Ilus, toque } from "../ui/base";
+import { TemaLocal, useApariencia, useTema, useTemaPantalla } from "../tema/apariencia";
+import { Atenta } from "../ui/Atenta";
+import { Baldosa, Boton, Enlace, Tarjeta, Tx } from "../ui/base";
+import { Comando } from "../ui/Comando";
 import { Fondo } from "../ui/fondo";
+import { Logo } from "../ui/Logo";
+import { TAILSCALE_APP_STORE } from "../ui/tailscale";
 
 /**
- * Bienvenida de 5 pasos (revisión Naru real §2.3): páginas deslizables con puntos, «Saltar» y
- * «Siguiente», y Miga quieta arriba. Sin sesión, el quinto paso conecta; con sesión (tras
- * emparejar por enlace o desde Configuración), son cuatro y acaba en «Listo».
+ * Lo primero que se ve sin emparejar (docs/lasecre/onboarding-v2.md, paso 2): una sola pantalla con
+ * qué soy, las dos cosas que hacen falta y «Escanear el QR».
  */
-export function Bienvenida({
-  conConectar,
-  alAcabar,
-  alEscanear,
-  alCodigo,
-}: {
-  conConectar: boolean;
-  /** «Listo» o «Saltar» sin paso de conectar */
-  alAcabar: () => void;
-  /** «Escanear el QR»: se escanea con la cámara del iPhone, así que va a Emparejar con la explicación */
-  alEscanear?: () => void;
-  /** «Tengo un código»: a Emparejar */
-  alCodigo?: () => void;
-}) {
+export function Bienvenida({ revocada, alEscanear, alCodigo, alMantener }: { revocada: boolean; alEscanear: () => void; alCodigo: () => void; alMantener?: () => void }) {
   const t = useTema();
   const ins = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const pasos = pasosBienvenida(conConectar);
-  const [i, setI] = useState(0);
-  const [instalar, setInstalar] = useState(false);
-  const pager = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const ultimo = i === pasos.length - 1;
-
-  const ir = (n: number) => {
-    pager.current?.scrollTo({ x: n * width, animated: true });
-    setI(n);
-  };
-  const saltar = () => (conConectar ? ir(pasos.length - 1) : alAcabar());
-
+  const { cuerpo, cara } = useApariencia().colorSecre;
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <Fondo />
-      <View style={{ height: ins.top + 52, paddingTop: ins.top, paddingHorizontal: 10, flexDirection: "row", justifyContent: "flex-end", alignItems: "center" }}>
-        {ultimo ? null : (
-          <Pressable accessibilityRole="button" onPress={saltar} hitSlop={6} style={{ minHeight: 44, paddingHorizontal: 10, justifyContent: "center" }}>
-            <Text style={[F.apoyoM, { color: t.t2 }]}>Saltar</Text>
-          </Pressable>
-        )}
-      </View>
-      {/* Miga quieta en reposo (La persona, 2026-12-10): una imagen fija, sin animar */}
-      <View style={{ alignItems: "center" }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Ilus n="miga-entera" size={168} />
-      </View>
-      <ScrollView
-        ref={pager}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        onMomentumScrollEnd={(e) => setI(Math.round(e.nativeEvent.contentOffset.x / width))}
-        style={{ flex: 1 }}
-      >
-        {pasos.map((p) => (
-          <View key={p.id} style={{ width, paddingHorizontal: 32, paddingTop: 20, alignItems: "center" }}>
-            <Ilus n={p.ilus} size={64} />
-            <Text accessibilityRole="header" style={{ fontSize: 28, lineHeight: 34, fontWeight: "600", color: t.t1, textAlign: "center", marginTop: 16 }}>
-              {p.titulo}
-            </Text>
-            <Text style={[F.cuerpo, { color: t.t2, textAlign: "center", marginTop: 10, maxWidth: 320 }]}>{p.texto}</Text>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: ins.top + 24, paddingHorizontal: 16, paddingBottom: 20 }}>
+        <View style={{ alignItems: "center" }}>
+          <Atenta gesto="bienvenida" size={88} cuerpo={cuerpo} cara={cara} />
+          {/* pulsación larga: «Datos de demostración», como el título de Apariencia abre el menú de demo */}
+          <Tx accessibilityRole="header" onLongPress={alMantener} style={{ fontSize: 28, lineHeight: 34, fontWeight: "600", textAlign: "center", marginTop: 14 }}>
+            Hola, soy tu secre
+          </Tx>
+          <Tx c="t2" style={{ textAlign: "center", marginTop: 6, maxWidth: 330 }}>
+            Leo tu correo, tu calendario y tus plazos, y te aviso de lo que importa.
+          </Tx>
+        </View>
+
+        {revocada ? (
+          <Tarjeta style={{ marginTop: 20 }}>
+            <Tx v="apoyoM" c="warn">
+              Este iPhone ya no está emparejado. Escanea un QR nuevo para volver.
+            </Tx>
+          </Tarjeta>
+        ) : null}
+
+        <Tx v="nota" c="t2" accessibilityRole="header" style={{ fontWeight: "500", marginTop: 24, marginBottom: 8, marginHorizontal: 4 }}>
+          Necesitas dos cosas
+        </Tx>
+        <Tarjeta style={{ gap: 4 }}>
+          <View style={{ flexDirection: "row", gap: 12 }}>
+            <Logo slug="tailscale" />
+            <View style={{ flex: 1 }}>
+              <Tx v="fila">Tailscale en este iPhone</Tx>
+              <Tx v="p14" c="t2">
+                Con la misma cuenta que en tu servidor. Que sea personal, no la de la uni.
+              </Tx>
+              <Enlace onPress={() => void Linking.openURL(TAILSCALE_APP_STORE).catch(() => {})} style={{ alignSelf: "flex-start", paddingHorizontal: 0 }}>
+                Ver en la App Store
+              </Enlace>
+            </View>
           </View>
-        ))}
+        </Tarjeta>
+        <Tarjeta style={{ gap: 12, marginTop: 12 }}>
+          <View style={{ flexDirection: "row", gap: 12 }}>
+            <Baldosa n="srv" />
+            <View style={{ flex: 1 }}>
+              <Tx v="fila">Tu servidor Linux, siempre encendido</Tx>
+              <Tx v="p14" c="t2">
+                Pega esto en su terminal. Al acabar te enseña un QR.
+              </Tx>
+            </View>
+          </View>
+          <Comando texto={COMANDO_INSTALAR} />
+        </Tarjeta>
       </ScrollView>
-      <View style={{ paddingHorizontal: 20, paddingBottom: Math.max(ins.bottom, 20) + 8, gap: 10 }}>
-        <View
-          accessible
-          accessibilityLabel={`Paso ${i + 1} de ${pasos.length}`}
-          style={{ flexDirection: "row", gap: 8, justifyContent: "center", marginBottom: 14 }}
-        >
-          {pasos.map((p, n) => (
-            <View key={p.id} style={{ width: n === i ? 20 : 8, height: 8, borderRadius: 4, backgroundColor: n === i ? t.acc : t.t3 }} />
-          ))}
+      <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: Math.max(ins.bottom, 12), gap: 4 }}>
+        <View style={{ flexDirection: "row" }}>
+          <Boton tipo="pri" icono="cam" onPress={alEscanear}>
+            Escanear el QR
+          </Boton>
         </View>
-        {!ultimo ? (
-          <View style={{ flexDirection: "row" }}>
-            <Boton tipo="pri" onPress={() => ir(i + 1)}>
-              Siguiente
-            </Boton>
-          </View>
-        ) : conConectar ? (
-          <>
-            <View style={{ flexDirection: "row" }}>
-              <Boton tipo="pri" icono="cam" onPress={alEscanear}>
-                Escanear el QR
-              </Boton>
-            </View>
-            <View style={{ flexDirection: "row" }}>
-              <Boton tipo="sec" icono="key" onPress={alCodigo}>
-                Tengo un código
-              </Boton>
-            </View>
-            <Enlace onPress={() => setInstalar(true)} style={{ alignSelf: "center" }}>
-              Aún no lo he instalado
-            </Enlace>
-          </>
-        ) : (
-          <View style={{ flexDirection: "row" }}>
-            <Boton tipo="pri" onPress={alAcabar}>
-              Listo
-            </Boton>
-          </View>
-        )}
+        <View style={{ flexDirection: "row" }}>
+          <Boton tipo="llano" onPress={alCodigo}>
+            Tengo un código
+          </Boton>
+        </View>
       </View>
-      {instalar ? <HojaInstalar alCerrar={() => setInstalar(false)} /> : null}
     </View>
   );
 }
 
-/** «Aún no lo he instalado»: el paso de `INSTALL.md` («A mano»), con el comando para copiar. */
-function HojaInstalar({ alCerrar }: { alCerrar: () => void }) {
-  const t = useTema();
-  const [copiado, setCopiado] = useState(false);
-  const paso = (n: number, texto: string) => (
-    <View style={{ flexDirection: "row", gap: 10 }}>
-      <Text style={[F.apoyoM, { color: t.t2, width: 18 }]}>{n}.</Text>
-      <Text style={[F.apoyo, { color: t.t1, flex: 1 }]}>{texto}</Text>
-    </View>
-  );
-  return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={alCerrar}>
-      <View style={{ flex: 1, backgroundColor: t.bg }}>
-        <View style={{ flexDirection: "row", justifyContent: "flex-end", padding: 8 }}>
-          <Pressable accessibilityRole="button" onPress={alCerrar} style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: "center" }}>
-            <Text style={{ color: t.acc, fontWeight: "600", fontSize: 17 }}>Cerrar</Text>
-          </Pressable>
-        </View>
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40, gap: 14 }}>
-          <Ilus n="servidor" size={64} />
-          <Text accessibilityRole="header" style={{ fontSize: 22, lineHeight: 28, fontWeight: "700", color: t.t1 }}>
-            Instálame en tu ordenador
-          </Text>
-          <Text style={[F.apoyo, { color: t.t2 }]}>
-            Necesitas un ordenador con Linux o macOS siempre encendido y Tailscale en él y en este iPhone. La secre se instala desde su repositorio
-            público.
-          </Text>
-          {paso(1, "En tu ordenador, abre una terminal y pega esto:")}
-          <View style={{ backgroundColor: t.btn2, borderRadius: R.campo, padding: 14, gap: 8 }}>
-            <Text selectable style={{ fontFamily: "Menlo", fontSize: 13, lineHeight: 19, color: t.t1 }}>
-              {COMANDO_INSTALAR}
-            </Text>
-            <Enlace
-              icono={copiado ? "ok" : undefined}
-              style={{ alignSelf: "flex-end" }}
-              onPress={() => {
-                toque();
-                Clipboard.setStringAsync(COMANDO_INSTALAR)
-                  .then(() => setCopiado(true))
-                  .catch(() => {});
-              }}
-            >
-              {copiado ? "Copiado" : "Copiar"}
-            </Enlace>
-          </View>
-          {paso(2, "Si te lo pide, entra en Tailscale con tu cuenta.")}
-          {paso(3, "Al acabar te da una dirección y un QR. Abre la dirección, sigue sus pasos y escanea el QR con la cámara de este iPhone.")}
-          {paso(4, "Si algo se queda a medias, «secre setup estado» te dice qué falta.")}
-        </ScrollView>
-      </View>
-    </Modal>
-  );
-}
-
-/** Configuración › «Cómo funciona Naru»: los cuatro primeros pasos, a pantalla completa. */
+/** Configuración › «Cómo funciona la secre»: qué hago y qué no, en una pantalla. */
 export function BienvenidaPantalla() {
+  return (
+    <TemaLocal tema={useTemaPantalla("configuracion")}>
+      <ComoFunciona />
+    </TemaLocal>
+  );
+}
+
+function ComoFunciona() {
+  const t = useTema();
   const nav = useNav();
-  return <Bienvenida conConectar={false} alAcabar={() => nav.goBack()} />;
+  const ins = useSafeAreaInsets();
+  const { cuerpo, cara } = useApariencia().colorSecre;
+  return (
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
+      <Fondo />
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: ins.top + 24, paddingHorizontal: 16, paddingBottom: 20 }}>
+        <View style={{ alignItems: "center", marginBottom: 20 }}>
+          <Atenta gesto="bienvenida" size={88} cuerpo={cuerpo} cara={cara} />
+          <Tx accessibilityRole="header" style={{ fontSize: 28, lineHeight: 34, fontWeight: "600", textAlign: "center", marginTop: 14 }}>
+            Cómo funciono
+          </Tx>
+        </View>
+        <Tarjeta style={{ gap: 18 }}>
+          {COMO_FUNCIONA.map((p) => (
+            <View key={p.titulo} accessible style={{ flexDirection: "row", gap: 12 }}>
+              <Baldosa n={p.icono} />
+              <View style={{ flex: 1 }}>
+                <Tx v="fila">{p.titulo}</Tx>
+                <Tx v="p14" c="t2">
+                  {p.texto}
+                </Tx>
+              </View>
+            </View>
+          ))}
+        </Tarjeta>
+      </ScrollView>
+      <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingTop: 8, paddingBottom: Math.max(ins.bottom, 16) }}>
+        <Boton tipo="pri" onPress={() => nav.goBack()}>
+          Listo
+        </Boton>
+      </View>
+    </View>
+  );
 }

@@ -13,6 +13,10 @@ autorizar la app y sembrarlo con:
 
     python -m lasecre_upc.raco.api sembrar < refresh_token
 
+En las demás instancias la app es «La secre» de la FIB (`app_de_la_fib`): la
+persona la autoriza desde el iPhone (`lasecre_upc.conectar`) y su `client_id`
+queda junto a los tokens, que solo se renuevan con la app que los dio.
+
 Solo GET y solo bajo `https://api.fib.upc.edu/v2/`. Ningún error cita un token.
 """
 
@@ -108,6 +112,17 @@ class AlmacenToken:
 
 
 ClienteOAuth = Callable[[], tuple[str, str]]
+CONFIG_APP = Path(__file__).resolve().parents[3] / "config" / "lasecre" / "raco-app.json"
+
+
+def app_de_la_fib(ruta: Path | None = None) -> dict | None:
+    """`{client_id, client_secret, redirect_uri}` de la app «La secre»; None si la versión no la trae."""
+    try:
+        datos = json.loads((ruta or CONFIG_APP).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    campos = ("client_id", "client_secret", "redirect_uri")
+    return datos if isinstance(datos, dict) and all(isinstance(datos.get(c), str) and datos[c] for c in campos) else None
 
 
 def cliente_de_pw() -> tuple[str, str]:
@@ -148,6 +163,12 @@ class ApiRaco:
         self.almacen.guardar({"refresh_token": refresh_token.strip()})
         self._refrescar(self.almacen.leer())
 
+    def canjear(self, codigo: str, app: dict) -> None:
+        """El código de la autorización por los tokens de la persona."""
+        self.almacen.guardar(self._token({"grant_type": "authorization_code", "code": codigo,
+                                          "redirect_uri": app["redirect_uri"], "client_id": app["client_id"],
+                                          "client_secret": app["client_secret"]}, {"client_id": app["client_id"]}))
+
     def _pedir(self, url: str, cabeceras: dict[str, str]) -> Respuesta:
         datos = self._vigente()
         for intento in (1, 2):
@@ -172,15 +193,24 @@ class ApiRaco:
             datos = self._refrescar(datos)
         return datos
 
+    def _cliente(self, datos: dict) -> tuple[str, str]:
+        if not datos.get("client_id"):
+            return self.cliente()
+        app = app_de_la_fib()
+        if app is None or app["client_id"] != datos["client_id"]:
+            raise ApiRacoError("reautorizar", "la app de la FIB ha cambiado: vuelve a conectar el Racó")
+        return app["client_id"], app["client_secret"]
+
     def _refrescar(self, datos: dict) -> dict:
-        client_id, secret = self.cliente()
-        cuerpo = urllib.parse.urlencode({
-            "grant_type": "refresh_token",
-            "refresh_token": datos["refresh_token"],
-            "client_id": client_id,
-            "client_secret": secret,
-        }).encode()
-        r = self.transporte("POST", URL_TOKEN, {"Content-Type": "application/x-www-form-urlencoded"}, cuerpo)
+        client_id, secret = self._cliente(datos)
+        nuevos = self._token({"grant_type": "refresh_token", "refresh_token": datos["refresh_token"],
+                              "client_id": client_id, "client_secret": secret}, datos)
+        self.almacen.guardar(nuevos)
+        return nuevos
+
+    def _token(self, campos: dict, previo: dict) -> dict:
+        r = self.transporte("POST", URL_TOKEN, {"Content-Type": "application/x-www-form-urlencoded"},
+                            urllib.parse.urlencode(campos).encode())
         if r.estado in (400, 401):
             raise ApiRacoError("reautorizar", "el refresh token ya no vale: autoriza otra vez la app y siémbralo")
         if r.estado >= 400:
@@ -189,13 +219,12 @@ class ApiRaco:
             nuevo = json.loads(r.cuerpo)
             nuevos = {
                 "access_token": nuevo["access_token"],
-                "refresh_token": nuevo.get("refresh_token") or datos["refresh_token"],
+                "refresh_token": nuevo.get("refresh_token") or previo["refresh_token"],
                 "caduca": self.reloj() + float(nuevo.get("expires_in", 3600)),
             }
         except (ValueError, KeyError, TypeError):
             raise ApiRacoError("token_ilegible") from None
-        self.almacen.guardar(nuevos)
-        return nuevos
+        return {**nuevos, "client_id": previo["client_id"]} if previo.get("client_id") else nuevos
 
 
 def main(argv: list[str] | None = None) -> int:

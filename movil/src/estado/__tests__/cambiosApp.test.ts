@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { alCambioApp, alConexion, avisarCambioApp, avisarConexion, DESHACER_MS, leerCambio, msDeshacer, recursosDe } from "../cambiosApp";
-import type { Nodo } from "../onboarding";
 
 const T0 = Date.parse("2026-12-15T18:21:00+01:00");
 
@@ -33,11 +32,10 @@ test("canales: quien escucha recibe; al dejar de escuchar, no", () => {
   fuera();
   avisarCambioApp(leerCambio({ id: "b", texto: "x" }, T0)!);
   assert.deepEqual(vistos, ["a"]);
-  const nodos: Nodo[] = [];
-  const fuera2 = alConexion((n) => nodos.push(n));
-  avisarConexion({ nodo: { id: "correo", estado: "encendido", detalle: "Gmail" } });
-  avisarConexion({ nodo: { id: "con espacios", estado: "encendido" } });
-  avisarConexion({});
+  let veces = 0;
+  const fuera2 = alConexion(() => (veces += 1));
+  avisarConexion();
   fuera2();
-  assert.deepEqual(nodos, [{ id: "correo", estado: "encendido", detalle: "Gmail", requerido: false }]);
+  avisarConexion();
+  assert.equal(veces, 1);
 });

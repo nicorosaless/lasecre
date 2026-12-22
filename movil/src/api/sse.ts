@@ -187,7 +187,7 @@ export type OpcionesEscucha = {
   alDesconectar?: () => void;
   /** un intento que no llegó a abrir; `fallos` = los seguidos */
   alFallo?: (fallos: number) => void;
-  /** 401/403: no se reintenta */
+  /** 401: no se reintenta. 403: se avisa (para comprobar el token) y se reintenta con backoff */
   alNoAutorizado?: (estado: number) => void;
   senal?: AbortSignal;
   control?: ControlEscucha;
@@ -211,7 +211,7 @@ function dormirReal(ms: number, senal?: AbortSignal): Promise<void> {
 
 const TIPOS = new Set(["entrada", "final", "tarjeta", "secreto_estado", "aviso", "sistema", "delta", "estado", "secreto", "snapshot", "tarea", "paso", "fotograma", "bandeja", "conexion", "cambio", "actualizacion"]);
 
-/** Escucha hasta que `senal` aborte o el servidor diga 401/403. Devuelve el último `seq`. */
+/** Escucha hasta que `senal` aborte o el servidor diga 401. Devuelve el último `seq`. */
 export async function escucharChat(o: OpcionesEscucha): Promise<number> {
   const dormir = o.dormir ?? dormirReal;
   const ahora = o.ahora ?? Date.now;
@@ -289,9 +289,15 @@ export async function escucharChat(o: OpcionesEscucha): Promise<number> {
           }),
           abortado,
         ]);
-        if (r.status === 401 || r.status === 403) {
+        if (r.status === 401) {
           o.alNoAutorizado?.(r.status);
           return ultimo;
+        }
+        // 403: las rutas del chat lo dan también con el token vigente (la caja se reinicia, una
+        // carrera). Quien escucha comprueba el token; mientras, se reintenta con backoff.
+        if (r.status === 403) {
+          o.alNoAutorizado?.(r.status);
+          throw new Error("SSE 403");
         }
         if (!r.ok || !r.body) throw new Error(`SSE ${r.status}`);
         conecto = abierta = true;

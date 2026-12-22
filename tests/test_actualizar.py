@@ -46,7 +46,7 @@ class Falso(act.Sistema):
         self.raiz = raiz
         self.urls: dict[str, bytes] = {}
         self.firma_ok = True
-        self.sanas: dict[str, str] = {}    # "ok" | "no_arranca" | "se_cae" | "sin_salud"
+        self.sanas: dict[str, str] = {}    # "ok" | "no_arranca" | "se_cae" | "sin_salud" | "sin_plugin"
         self.migraciones: dict[str, str] = {}  # versión → fichero que escribe su migración
         self.corriendo: str = ""
         self.reinicios = 0
@@ -96,7 +96,11 @@ class Falso(act.Sistema):
         return str(self.raiz / "lasecre" / "versiones" / self.corriendo)
 
     def salud(self, puerto, huella=None):
-        return self._como() in ("ok", "se_cae")
+        return self._como() in ("ok", "se_cae", "sin_plugin")
+
+    def plugin(self, raiz, pid):
+        """El gateway reiniciado arranca con el plugin, salvo «sin_plugin»."""
+        return self._como() != "sin_plugin"
 
     def esperar(self, segundos):
         self.t += segundos

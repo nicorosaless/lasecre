@@ -344,7 +344,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
  */
 export function ChatRealProvider({ children }: { children: ReactNode }) {
   const r = useChatReal();
-  const ahora = useAhoraReal();
+  const ahora = useAhoraReal(r.barras.length > 0);
   const { aprobar, rechazar, deshacer: deshacerReal } = r;
   const [indice, setIndiceRaw] = useState(0);
   /* un `delta` crea una lista nueva con las mismas aprobaciones: se conserva la anterior para no

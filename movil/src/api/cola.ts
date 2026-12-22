@@ -41,6 +41,14 @@ export function uuidV4(): string {
 
 export function crearCola(almacen: Almacen, { reloj = Date.now, clave = CLAVE_COLA } = {}) {
   let enCurso: Promise<ResultadoVaciado> | null = null;
+  /* Toda lectura-modificación-escritura pasa por aquí, una detrás de otra: con AsyncStorage
+     (asíncrono) dos a la vez se pisaban y un mensaje sin enviar podía desaparecer. */
+  let turno: Promise<unknown> = Promise.resolve();
+  function enSerie<T>(f: () => Promise<T>): Promise<T> {
+    const r = turno.then(f, f);
+    turno = r.catch(() => {});
+    return r;
+  }
 
   async function leer(): Promise<EntradaCola[]> {
     try {
@@ -52,10 +60,16 @@ export function crearCola(almacen: Almacen, { reloj = Date.now, clave = CLAVE_CO
     }
   }
   const escribir = (lista: EntradaCola[]) => almacen.setItem(clave, JSON.stringify(lista));
+  const mutar = (f: (lista: EntradaCola[]) => EntradaCola[]) => enSerie(async () => escribir(f(await leer())));
 
+  /** Manda lo que haya y, si entra algo mientras, también: no para hasta dejarla vacía o fallar. */
   async function vaciarYa(enviar: (e: EntradaCola) => Promise<unknown>): Promise<ResultadoVaciado> {
     const r: ResultadoVaciado = { enviados: [], descartados: [], parada: null };
-    for (const e of await leer()) {
+    const hechos = new Set<string>();
+    for (;;) {
+      const e = (await enSerie(leer)).find((x) => !hechos.has(x.uid));
+      if (!e) return r;
+      hechos.add(e.uid);
       try {
         await enviar(e);
         r.enviados.push(e.uid);
@@ -64,31 +78,28 @@ export function crearCola(almacen: Almacen, { reloj = Date.now, clave = CLAVE_CO
           r.descartados.push(e.uid);
         } else {
           r.parada = fallo instanceof NoAutorizado ? "no_autorizado" : fallo instanceof SinRed ? "sin_red" : "servidor";
-          const lista = await leer();
-          await escribir(lista.map((x) => (x.uid === e.uid ? { ...x, intentos: x.intentos + 1 } : x)));
-          break;
+          await mutar((lista) => lista.map((x) => (x.uid === e.uid ? { ...x, intentos: x.intentos + 1 } : x)));
+          return r;
         }
       }
-      const fuera = new Set([...r.enviados, ...r.descartados]);
-      await escribir((await leer()).filter((x) => !fuera.has(x.uid)));
+      await mutar((lista) => lista.filter((x) => x.uid !== e.uid));
     }
-    return r;
   }
 
   return {
-    pendientes: leer,
+    pendientes: () => enSerie(leer),
     async poner(texto: string, adjuntos: AdjuntoMensaje[] = []): Promise<EntradaCola> {
       const limpio = texto.trim();
       if (!limpio && !adjuntos.length) throw new Error("mensaje vacío");
       const e: EntradaCola = { uid: uuidV4(), texto: limpio, creado: reloj(), intentos: 0 };
       if (adjuntos.length) e.adjuntos = adjuntos.map((a) => (a.uri?.startsWith("data:") ? { id: a.id, nombre: a.nombre, tipo: a.tipo, bytes: a.bytes } : a));
-      await escribir([...(await leer()), e]);
+      await mutar((lista) => [...lista, e]);
       return e;
     },
     async quitar(uid: string) {
-      await escribir((await leer()).filter((x) => x.uid !== uid));
+      await mutar((lista) => lista.filter((x) => x.uid !== uid));
     },
-    /** Manda en orden. Una sola pasada a la vez: la segunda llamada espera a la primera. */
+    /** Manda en orden. Una sola pasada a la vez: la segunda llamada se une a la primera, que ya recoge lo nuevo. */
     vaciar(enviar: (e: EntradaCola) => Promise<unknown>): Promise<ResultadoVaciado> {
       if (enCurso) return enCurso;
       enCurso = vaciarYa(enviar).finally(() => {

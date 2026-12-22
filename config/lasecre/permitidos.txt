@@ -38,3 +38,4 @@ tests/test_lasecre_reparto.py	\xff\xfe nico	ídem: un binario no se lee
 tests/test_lasecre_reparto.py	("a.py", "ubuntu-devbox")	ídem: un permitido de la muestra
 README.md	nicorosaless/lasecre	comando de instalación: el repo público (lo añade el exportador)
 pruebas/limpia/escaner.sh	com.nicorosales.naru	bundle de la app de iOS: el escáner registra un dispositivo como lo haría la app
+config/lasecre/raco-app.json	https://nicorosaless.github.io/lasecre/raco/	la vuelta del login del Racó, en las Pages del repo público

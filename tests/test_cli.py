@@ -143,3 +143,16 @@ def test_paso_local_por_stdin(entorno, capsys, monkeypatch):
     monkeypatch.setattr("sys.stdin", StringIO("Lee las ventanas del escritorio aislado"))
     assert cli.main(["paso"]) == 1
     assert salida(capsys)["estado"] == "requiere_revision"
+
+
+def test_emparejar_en_la_terminal_ensena_qr_y_codigo(monkeypatch, capsys):
+    from lasecre import setup
+
+    monkeypatch.setattr(cli, "_entorno", lambda: None)
+    monkeypatch.setattr(setup, "emparejar", lambda ent: {"estado": "hecho", "qr": "[QR]", "url": "https://caja.ts.net:8469",
+                                                         "codigo_corto": "ABCD-EFGH"})
+    assert cli.main(["emparejar"]) == 0
+    texto = capsys.readouterr().out
+    assert "[QR]" in texto and "ABCD-EFGH" in texto and "https://caja.ts.net:8469" in texto
+    monkeypatch.setattr(setup, "emparejar", lambda ent: {"estado": "pendiente", "detalle": "Aún no hay dirección"})
+    assert cli.main(["emparejar"]) == 1

@@ -1168,6 +1168,8 @@ class GuardaEnvios:
             else:
                 para = " ".join(str((args or {}).get("para") or "").split()).lower()[:120] if isinstance(args, dict) else ""
                 requeridos = (para,) if para else ("correo_borrador",)
+            extra = ("O enseña el texto en el chat y di que para guardarlo en Gmail te hace falta su sí: "
+                     "lo para esta guarda, no Gmail.")
         elif escribe_memoria(tool_name, args):
             # La memoria se lee en todos los turnos: un correo no la escribe.
             que, requeridos = tool_name.split("__")[-1], _objetivo_memoria(tool_name, args)

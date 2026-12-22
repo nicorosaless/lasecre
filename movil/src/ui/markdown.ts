@@ -3,7 +3,7 @@
  *
  * Lo que manda la secre de verdad (historial de Hermes, diciembre de 2026): negritas,
  * enlaces `[texto](url)`, listas con «-», «•» o números, `código`, algún título y alguna
- * cursiva. Eso y las URL sueltas es todo lo que se entiende. Sin HTML ni imágenes: una
+ * cursiva, y citas con «>» (el borrador de un correo). Eso y las URL sueltas es todo lo que se entiende. Sin HTML ni imágenes: una
  * etiqueta se queda como texto y una imagen `![alt](url)` se queda en su `alt`, sin cargar.
  *
  * Cada trozo recuerda dónde empieza en el texto original (`desde`) y su texto coincide
@@ -26,33 +26,45 @@ export type Trozo = {
   tenue?: boolean;
 };
 
-export type Bloque =
+/** `cita`: iba con «>» delante; se pinta con una raya a la izquierda. */
+export type Bloque = (
   | { k: "parrafo" | "titulo"; trozos: Trozo[]; desde: number; junto: boolean }
   | { k: "item"; marca: string; trozos: Trozo[]; desde: number; junto: boolean }
-  | { k: "codigo"; t: string; desde: number; junto: boolean };
+  | { k: "codigo"; t: string; desde: number; junto: boolean }
+) & { cita?: true };
 
 type Estilo = Pick<Trozo, "negrita" | "cursiva" | "url">;
 
 const VINETA = /^([ \t]*)([-*+•])[ \t]+/;
 const NUMERO = /^([ \t]*)(\d{1,3})[.)][ \t]+/;
 const TITULO = /^(#{1,6})[ \t]+/;
+const CITA = /^[ \t]*(?:>[ \t]?)+/;
 const VALLA = /^[ \t]*```/;
 const RAYA = /^[ \t]*([-*_])([ \t]*\1){2,}[ \t]*$/;
 
-/** El texto de la secre en bloques. */
-export function analizar(fuente: string): Bloque[] {
+/** El texto de la secre en bloques. `base`: dónde empieza `fuente` en el texto entero (`analizarVivo`). */
+export function analizar(fuente: string, base = 0): Bloque[] {
   const bloques: Bloque[] = [];
   const lineas = fuente.split("\n");
-  let pos = 0;
+  let pos = base;
   let blanco = true;
+  let citando = false;
   let codigo: { desde: number; lineas: string[] } | null = null;
   const poner = (b: Bloque) => {
-    bloques.push({ ...b, junto: bloques.length > 0 && !blanco });
+    bloques.push({ ...b, junto: bloques.length > 0 && !blanco, ...(citando ? { cita: true as const } : {}) });
     blanco = false;
   };
-  for (const linea of lineas) {
-    const inicio = pos;
-    pos += linea.length + 1;
+  for (const entera of lineas) {
+    const principio = pos;
+    pos += entera.length + 1;
+    const q = codigo ? null : CITA.exec(entera);
+    if (!codigo && !!q !== citando) {
+      // Entrar o salir de una cita separa, aunque no haya línea en blanco.
+      if (entera.trim()) blanco = true;
+      citando = !!q;
+    }
+    const inicio = principio + (q ? q[0].length : 0);
+    const linea = q ? entera.slice(q[0].length) : entera;
     if (codigo) {
       if (VALLA.test(linea)) {
         poner({ k: "codigo", t: codigo.lineas.join("\n"), desde: codigo.desde, junto: false });
@@ -87,7 +99,7 @@ export function analizar(fuente: string): Bloque[] {
     const previo = bloques[bloques.length - 1];
     // Un salto simple dentro de un párrafo se respeta (en el chat es intencionado).
     if (previo && previo.k === "parrafo" && !blanco) {
-      previo.trozos.push({ t: "\n", desde: inicio - 1 }, ...enLinea(linea, inicio));
+      previo.trozos.push({ t: "\n", desde: principio - 1 }, ...enLinea(linea, inicio));
       continue;
     }
     poner({ k: "parrafo", trozos: enLinea(linea, inicio), desde: inicio, junto: false });
@@ -95,6 +107,47 @@ export function analizar(fuente: string): Bloque[] {
   // Una valla sin cerrar (se está escribiendo) ya enseña su código.
   if (codigo && codigo.lineas.length) poner({ k: "codigo", t: codigo.lineas.join("\n"), desde: codigo.desde, junto: false });
   return bloques.map((b) => (b.k === "codigo" ? b : { ...b, trozos: unir(b.trozos) }));
+}
+
+/**
+ * Lo ya analizado de una burbuja que se escribe: `cerrado` es el texto hasta el último corte
+ * seguro (tras una línea en blanco y fuera de un bloque de código) y `fijos`, sus bloques, que
+ * ya no cambian por mucho que crezca lo de detrás.
+ */
+export type Vivo = { cerrado: string; fijos: Bloque[]; texto: string; bloques: Bloque[] };
+
+export function vacioVivo(): Vivo {
+  return { cerrado: "", fijos: [], texto: "", bloques: [] };
+}
+
+/** El primer corte seguro a partir de `desde`: el inicio de la línea tras la última en blanco fuera de código. */
+function corteSeguro(texto: string, desde: number): number {
+  let corte = desde;
+  let dentro = false;
+  let i = desde;
+  while (i < texto.length) {
+    const fin = texto.indexOf("\n", i);
+    if (fin < 0) break; // la última línea aún puede crecer
+    const linea = texto.slice(i, fin);
+    if (VALLA.test(linea)) dentro = !dentro;
+    else if (!dentro && !linea.trim()) corte = fin + 1;
+    i = fin + 1;
+  }
+  return corte;
+}
+
+/**
+ * Como `analizar`, pero para un texto que crece por el final: solo vuelve a leer lo que va desde
+ * el último corte seguro. Si el texto ya no empieza por lo cerrado (Hermes reescribió el borrador),
+ * empieza de cero. Da los mismos bloques que `analizar(texto)`.
+ */
+export function analizarVivo(previo: Vivo, texto: string): Vivo {
+  if (texto === previo.texto) return previo;
+  const p = texto.startsWith(previo.cerrado) ? previo : vacioVivo();
+  const corte = corteSeguro(texto, p.cerrado.length);
+  const fijos = corte > p.cerrado.length ? [...p.fijos, ...analizar(texto.slice(p.cerrado.length, corte), p.cerrado.length)] : p.fijos;
+  const abiertos = analizar(texto.slice(corte), corte);
+  return { cerrado: texto.slice(0, corte), fijos, texto, bloques: abiertos.length ? [...fijos, ...abiertos] : fijos };
 }
 
 /** El texto que se ve, sin marcas (para VoiceOver, copiar y los tests). */

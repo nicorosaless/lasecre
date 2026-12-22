@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Dentro del contenedor (sin red): falsos → `secre setup …` → `secre doctor` →
-# cliente_app.py. Lo que aún no existe se marca «FALTA [A1|A3]» y se hace a
-# mano desde config/nucleo/ para llegar lo más lejos posible.
+# cliente_app.py. Lo que falla se apunta en «pasos que faltan o fallan».
 #
 # Con `NARU_E2E_MODO=demo` (pruebas/e2e/demo.sh) no corre el cliente: el dueño
 # es `NARU_DEMO_DUENO`, la URL de la oferta `NARU_DEMO_URL`, el enlace se abre
-# en 0.0.0.0:8650 (reenviar.py), imprime la oferta y se queda vivo.
+# en 0.0.0.0:8650 (reenviar.py), con `NARU_DEMO_HISTORIAL=N` precarga N mensajes de
+# chat, imprime la oferta y se queda vivo.
 set -uo pipefail
 
 export HOME=/home/marta
@@ -49,7 +49,10 @@ else
 fi
 
 titulo "falsos"
-"$PY" $E2E/falso_modelo.py 8599 >"$NARU_E2E_DIR/modelo.log" 2>&1 &
+# En la demo, respuestas de varias longitudes (corta, media, larga) para probar la app.
+FALSO_MODELO_VARIADO=$([[ "$MODO" == demo ]] && echo 1 || echo 0) \
+FALSO_MODELO_VOLCAR="$NARU_E2E_DIR/modelo-ultima.json" \
+  "$PY" $E2E/falso_modelo.py 8599 >"$NARU_E2E_DIR/modelo.log" 2>&1 &
 # Las cuentas del Composio falso no traen alias, como una recién conectada.
 "$PY" $E2E/falso_composio.py 8598 >"$NARU_E2E_DIR/composio.log" 2>&1 &
 sleep 0.5
@@ -75,48 +78,14 @@ else
   faltan+=("A3: secre setup (orden de la CLI)")
 fi
 
-titulo "perfil desde config/nucleo (a mano si setup servicios no lo dejó listo)"
-if ! "$SECRE_SYSTEMCTL" --user is-active lasecre-gateway.service lasecre-enlace.service >/dev/null 2>&1; then
-  echo "AVISO [A3]: los servicios no están en marcha; renderizo config/nucleo/ con sus marcadores"
-  mkdir -p "$SECRE_PERFIL/plugins" "$ESTADO" "$HOME/.config/systemd/user"
-  chmod 700 "$SECRE_PERFIL" "$ESTADO"
-  "$PY" - "$REPO" <<'PYEOF'
-import json, os, re, secrets, sys
-from pathlib import Path
-repo = Path(sys.argv[1]); nucleo = repo / "config/nucleo"; casa = Path.home()
-perfil = Path(os.environ["SECRE_PERFIL"])
-v = {"REPO": str(repo), "PERFIL": str(perfil), "ESTADO": os.environ["SECRETARIA_RAIZ_ESTADO"],
-     "PYTHON": str(casa / ".venv-secre/bin/python"), "HERMES_VENV": str(casa / ".hermes/hermes-agent/venv"),
-     "MODELO_PROVEEDOR": "custom", "MODELO": "falso-1", "MODELO_URL": "http://127.0.0.1:8599/v1",
-     "MODELO_CLAVE_ENV": "SECRE_MODELO_CLAVE", "DUENO_NOMBRE": "Marta", "ZONA": "Europe/Madrid",
-     "PUERTO_ENLACE": os.environ["SECRE_PUERTO_ENLACE"],
-     "SECRETO_CHAT_APP": secrets.token_urlsafe(32), "SECRETO_COMPARTIDO": secrets.token_urlsafe(32)}
-r = lambda n: re.sub(r"@([A-Z][A-Z0-9_]*)@", lambda m: v[m.group(1)], (nucleo / n).read_text())
-destinos = {"config.yaml.in": (perfil / "config.yaml", 0o600), "SOUL.md": (perfil / "SOUL.md", 0o644),
-            "env.in": (perfil / ".env", 0o600),
-            "webhook_subscriptions.json.in": (perfil / "webhook_subscriptions.json", 0o600),
-            "systemd/lasecre-gateway.service.in": (casa / ".config/systemd/user/lasecre-gateway.service", 0o644),
-            "systemd/lasecre-enlace.service.in": (casa / ".config/systemd/user/lasecre-enlace.service", 0o644)}
-for nombre, (destino, modo) in destinos.items():
-    texto = r(nombre)
-    if nombre == "env.in":  # lo que harían `setup modelo` y `setup composio`
-        texto = texto.replace("SECRE_MODELO_CLAVE=\n", "SECRE_MODELO_CLAVE=clave-falsa-modelo\n")
-        texto = texto.replace("COMPOSIO_API_KEY=\n", "COMPOSIO_API_KEY=clave-falsa-composio\n")
-    destino.parent.mkdir(parents=True, exist_ok=True)
-    destino.write_text(texto); destino.chmod(modo)
-    print(f"  {nombre} -> {destino}")
-enlace = perfil / "plugins/lasecre"
-if not enlace.exists():
-    enlace.symlink_to(repo / "plugin/lasecre")
-print(f"  plugin -> {enlace}")
-PYEOF
-  if ! grep -q SECRE_PERFIL "$REPO/scripts/secre-enlace-t3"; then
-    echo "AVISO [A1]: secre-enlace-t3 aún lee ~/.hermes/profiles/secretaria-upc; symlink al perfil secre"
-    ln -sfn secre "$HOME/.hermes/profiles/secretaria-upc"
-    faltan+=("A1: secre-enlace-t3 con SECRE_PERFIL")
-  fi
-  "$SECRE_SYSTEMCTL" --user daemon-reload
-  "$SECRE_SYSTEMCTL" --user enable --now lasecre-gateway.service lasecre-enlace.service
+titulo "servicios del núcleo"
+# Los deja `secre setup servicios` (el mismo render que en una máquina de verdad);
+# aquí ya no se rehace el perfil a mano: si no están, es un fallo de setup.
+if "$SECRE_SYSTEMCTL" --user is-active lasecre-gateway.service lasecre-enlace.service >/dev/null 2>&1; then
+  echo "lasecre-gateway y lasecre-enlace en marcha"
+else
+  echo "FALLO: setup servicios no dejó en marcha lasecre-gateway y lasecre-enlace"
+  faltan+=("servicios del núcleo sin arrancar")
 fi
 
 titulo "solo e2e: entorno del MCP"
@@ -180,14 +149,10 @@ from lasecre import instancia
 instancia.cambiar(Path(sys.argv[1]), url=sys.argv[2])' "$ESTADO" "$NARU_DEMO_URL"
   fi
   "$PY" $E2E/reenviar.py 8650 8649 >"$NARU_E2E_DIR/reenviar.log" 2>&1 &
-  secre setup emparejar --nombre 'iPhone (simulador)' 2>&1 | tail -1 | "$PY" -c '
-import json, sys
-d = json.loads(sys.stdin.read())
-print("dueño:  ", sys.argv[1])
-print("url:    ", d.get("url"))
-print("enlace: ", d.get("enlace"))
-print("código: ", d.get("codigo_corto"), "(caduca", str(d.get("caduca")) + ")")
-print(d.get("qr") or "")' "${NARU_DEMO_DUENO:-}"
+  if [[ -n "${NARU_DEMO_HISTORIAL:-}" ]]; then
+    bash $E2E/demo-dentro.sh historial --mensajes "$NARU_DEMO_HISTORIAL" || faltan+=("demo: precargar historial")
+  fi
+  bash $E2E/demo-dentro.sh codigo 'iPhone (simulador)' || faltan+=("demo: oferta de emparejamiento")
   if (( ${#faltan[@]} )); then
     echo "AVISO: pasos que faltan o fallan:"; printf '  - %s\n' "${faltan[@]}"
   fi

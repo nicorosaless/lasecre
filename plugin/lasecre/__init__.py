@@ -172,7 +172,6 @@ import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from lasecre.instancia import zona_local
 
 logger = logging.getLogger(__name__)
 
@@ -213,6 +212,7 @@ from lasecre import avisos  # noqa: E402
 from lasecre import calculo  # noqa: E402
 from lasecre import compartido  # noqa: E402
 from lasecre.cache_prompt import instrucciones_al_principio, volatil_al_usuario  # noqa: E402
+from lasecre.instancia import zona_local  # noqa: E402
 from lasecre.guarda_aclaraciones import TopeAclaraciones  # noqa: E402
 from lasecre import transcripcion  # noqa: E402
 from lasecre.acuse import TEXTO as TEXTO_ACUSE, Acuses, Envio  # noqa: E402
@@ -3110,6 +3110,12 @@ def _sin_lineas_en_blanco_delante(texto: str) -> str:
 _BLANCAS_DELANTE = re.compile(r"\A(?:[ \t]*\n)+")
 
 
+# Lo que contesta Hermes a un `/stop` (`locales/*.yaml`, `stop.stopped*`, y el
+# «Force-stopped» de `gateway/run.py`) en los idiomas que puede tener la caja.
+_PARADA_HERMES = re.compile(r"\A⚡\s*(?:Force-stopped|Stopped|Detenido|Parado)\.", re.IGNORECASE)
+TEXTO_PARADO = "Has parado la respuesta. Puedes seguir cuando quieras."
+
+
 def _texto_final(content: str) -> tuple[str, list[str]]:
     from lasecre import rafagas, siguientes
 
@@ -3229,6 +3235,8 @@ class CanalApp:
         from lasecre.chat_app import DiarioChat
 
         texto, opciones = _texto_final(content)
+        if _PARADA_HERMES.match(texto.strip()):
+            return self._parado(chat)
         with self._cerrojo:
             turno = self._turno(str(chat))
             cerrado = turno["cerrado"]
@@ -3265,6 +3273,29 @@ class CanalApp:
         if not respuesta.get("conectados") or apns.activo_naru(self.raiz):
             seq = registro["seq"]
             self._lanzar(lambda: self._push(seq))
+        return True
+
+    def _parado(self, chat) -> bool:
+        """La respuesta de Hermes al `/stop` («⚡ Stopped. You can continue this
+        session.»): lo que la secre ya había escrito se cierra tal cual como su
+        `final` y, debajo, una nota en español. El texto de Hermes no sale."""
+        from lasecre.chat_app import DiarioChat
+
+        with self._cerrojo:
+            turno = self._turno(str(chat))
+            parcial = turno["texto"] if turno["abierto"] else ""
+            ident = turno["turno"]
+        if parcial.strip() and not self.final(chat, parcial):
+            return False
+        try:
+            registro = DiarioChat(self.raiz).registrar_salida(
+                "sistema", {"texto": TEXTO_PARADO, "turno": ident},
+                uid=f"parado-{ident}-{uuid.uuid4().hex[:8]}")
+        except Exception as fallo:  # noqa: BLE001
+            logger.warning("secretaria: no pude guardar la parada de la app (%s)",
+                           type(fallo).__name__)
+            return True  # lo escrito ya está; la nota es lo de menos
+        self._publicar("sistema", {**registro, "turno": ident})
         return True
 
     def tarjeta(self, chat, payload: dict, uid: str) -> dict | None:
@@ -3600,7 +3631,22 @@ class ChatAppHooks:
         """`pre_llm_call` de una instancia sin Telegram: fija el destino y
         devuelve el contexto (registrar `al_empezar_turno` tal cual pegaba su
         «app» al mensaje: Hermes toma un `str` como contexto)."""
-        return self.contexto(self.al_empezar_turno(user_message=user_message, **turno), user_message)
+        destino = self.al_empezar_turno(user_message=user_message, **turno)
+        contexto = self.contexto(destino, user_message)
+        nota = self._nota_proactiva() if destino == "app" else ""
+        if not nota:
+            return contexto
+        return {"context": "\n\n".join(t for t in (nota, (contexto or {}).get("context")) if t)}
+
+    def _nota_proactiva(self) -> str:
+        """Lo último que la secre dijo sin que se lo pidieran (`lasecre.presentacion`)."""
+        try:
+            from lasecre import presentacion
+
+            return presentacion.recoger_nota(self.app.raiz, self._reloj())
+        except Exception:  # noqa: BLE001 — nunca rompe un turno
+            logger.warning("secretaria: no pude leer la nota proactiva", exc_info=True)
+            return ""
 
     def antes_de_herramienta(self, tool_name: str = "", args=None, turn_id: str = "",
                              session_id: str = "", **_otros) -> None:

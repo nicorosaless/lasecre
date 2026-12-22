@@ -34,6 +34,9 @@ const canalApp = process.env.LASECRE_CANAL_APP === "nightly" ? "nightly" : "esta
 // Se genera con `npx expo-updates codesigning:generate` y el certificado va a certs/ota.pem.
 const certificadoOta = require("node:fs").existsSync(`${__dirname}/certs/ota.pem`) ? "./certs/ota.pem" : undefined;
 
+// La cámara la piden dos módulos con la misma clave del Info.plist: un solo texto para los dos.
+const PERMISO_CAMARA = "La secre usa la cámara para escanear el QR de tu servidor y para las fotos que adjuntes al chat.";
+
 const config: ExpoConfig = {
   // `name` da nombre al proyecto de Xcode (ios/Naru.xcodeproj, el esquema Naru y Naru.app), del que
   // dependen scripts/mac-build.sh, firmar.sh y las extensiones: se queda en Naru. El nombre que se
@@ -73,6 +76,8 @@ const config: ExpoConfig = {
     supportsTablet: false,
     infoPlist: {
       CFBundleDisplayName: "La secre",
+      // El de los avisos del sistema («La secre» quiere usar… para iniciar sesión); sin él, sale el de Xcode.
+      CFBundleName: "La secre",
       NSSpeechRecognitionUsageDescription: "Si tu ordenador no responde, la secre puede transcribir el dictado en el iPhone.",
       UIBackgroundModes: ["remote-notification"],
       LSApplicationQueriesSchemes: ["googlegmail", "message"],
@@ -89,10 +94,12 @@ const config: ExpoConfig = {
       "expo-image-picker",
       {
         photosPermission: "La secre abre tus fotos para que adjuntes las que elijas al chat.",
-        cameraPermission: "La secre usa la cámara para que hagas una foto y la adjuntes al chat.",
+        cameraPermission: PERMISO_CAMARA,
         microphonePermission: false,
       },
     ],
+    // Emparejar: el QR del servidor se escanea dentro de la app. Sin vídeo, así que sin micro.
+    ["expo-camera", { cameraPermission: PERMISO_CAMARA, microphonePermission: false, recordAudioAndroid: false }],
   ],
 };
 

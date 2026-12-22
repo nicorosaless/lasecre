@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Linking, Text, View } from "react-native";
 
 import { Servidor } from "../api/errores";
+import { VERSION_ORDENADOR_DEMO } from "../datos/versionDemo";
 import { leerInformes, sePuedePublicar, urlAbrirEnGithub, type BorradorIssue, type Informes } from "../estado/informes";
 import { useModo } from "../estado/modo";
 import { textoDeError, useClienteReal } from "../estado/real";
@@ -24,8 +25,8 @@ const DEMO: Informes = {
     {
       id: "demo00000001",
       titulo: "[auto] Algo que falla, según quien la usa: «Esto falló» en una respuesta del chat",
-      cuerpo: "**Qué ha pasado:** Algo que falla, según quien la usa. «Esto falló» en una respuesta del chat\n\n- Versión: `0.9.3`\n\n**Lo que cuenta quien la usa:**\n\n> la bandeja sale vacía",
-      version: "0.9.3",
+      cuerpo: "**Qué ha pasado:** Algo que falla, según quien la usa. «Esto falló» en una respuesta del chat\n\n- Versión: `" + VERSION_ORDENADOR_DEMO.actual + "`\n\n**Lo que cuenta quien la usa:**\n\n> la bandeja sale vacía",
+      version: VERSION_ORDENADOR_DEMO.actual,
       creado: new Date().toISOString(),
       estado: "borrador",
       repo: "lasecre/lasecre",

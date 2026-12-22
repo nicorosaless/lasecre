@@ -169,3 +169,20 @@ def test_cli_setup_apns_no_imprime_la_clave(tmp_path, origen):
                         str(tmp_path / "no-existe.p8")], capture_output=True, text=True, env=env, cwd=tmp_path)
     assert r.returncode == 1
     assert json.loads(r.stdout)["ok"] is False
+
+
+def test_pegada_por_la_entrada_usa_el_id_de_la_app(tmp_path, raiz, monkeypatch, capsys):
+    """El `.p8` está en el portátil y la secre en un servidor: se pega, sin fichero que copiar."""
+    import io
+    from types import SimpleNamespace
+
+    from lasecre import cli
+
+    pem = pem_ec()
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(cli, "_entorno", lambda: SimpleNamespace(raiz=raiz))
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(pem)))
+    assert cli.main(["setup", "apns", "--p8-stdin"]) == 0
+    kid = clave_apns.defecto()["kid"]
+    assert (tmp_path / "config" / "lasecre" / "apns" / f"AuthKey_{kid}.p8").read_bytes() == pem
+    assert pem.decode().splitlines()[1][:16] not in capsys.readouterr().out

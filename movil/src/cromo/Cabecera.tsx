@@ -1,7 +1,7 @@
 import { abrirLlamada, telefono } from "../estado/telefono";
 import { memo, useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import Animated, { Easing, FadeIn, FadeOut, ZoomIn, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withTiming } from "react-native-reanimated";
+import Animated, { cancelAnimation, Easing, FadeIn, FadeOut, ZoomIn, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { NOMBRE, NOMBRE_TITULO } from "../datos/demo";
@@ -36,12 +36,13 @@ const CIRCULO = 48;
 const CARA = 40;
 
 /** Anillo del avatar: el único muelle de la app (M-10), solo mientras trabaja. Con «reducir movimiento», quieto. */
-function Anillo() {
+function Anillo({ pausado }: { pausado: boolean }) {
   const t = useTema();
-  const quieto = useReducedMotion();
+  const quieto = useReducedMotion() || pausado;
   const s = useSharedValue(1);
   useEffect(() => {
     if (quieto) {
+      cancelAnimation(s);
       s.value = 1;
       return;
     }
@@ -106,12 +107,13 @@ const FUNDIDO_CONEXION = 250;
  * Latido mientras reconecta: un aro neutro que respira despacio alrededor de la cara (no es el
  * muelle de «trabajando»). Entra y sale con fundido; con «reducir movimiento», quieto.
  */
-function Latido() {
+function Latido({ pausado }: { pausado: boolean }) {
   const t = useTema();
-  const quieto = useReducedMotion();
+  const quieto = useReducedMotion() || pausado;
   const o = useSharedValue(0.55);
   useEffect(() => {
     if (quieto) {
+      cancelAnimation(o);
       o.value = 0.55;
       return;
     }
@@ -154,7 +156,11 @@ function useSostenida(linea: string | null): string | null {
   return s.texto;
 }
 
-function CabeceraBase({ estado, conexion, velo }: { estado?: string | null; conexion?: AvisoConexion; velo: "chat" | "lista" }) {
+/**
+ * `pausada`: la cabecera no se ve (otra pantalla encima, cajón abierto). La secre y los aros se
+ * quedan quietos; solo animan al cambiar de estado y a la vista.
+ */
+function CabeceraBase({ estado, conexion, velo, pausada = false }: { estado?: string | null; conexion?: AvisoConexion; velo: "chat" | "lista"; pausada?: boolean }) {
   const t = useTema();
   const ins = useSafeAreaInsets();
   const ir = useNav();
@@ -201,8 +207,8 @@ function CabeceraBase({ estado, conexion, velo }: { estado?: string | null; cone
       ) : null}
       <View pointerEvents="box-none" style={{ position: "absolute", top: -2, alignSelf: "center", alignItems: "center" }}>
         <View style={{ width: CIRCULO, height: CIRCULO }}>
-          {c.anillo ? <Anillo /> : null}
-          {conexion === "reconectando" ? <Latido /> : null}
+          {c.anillo ? <Anillo pausado={pausada} /> : null}
+          {conexion === "reconectando" ? <Latido pausado={pausada} /> : null}
           <Cristal suave radio={CIRCULO / 2} style={{ width: CIRCULO, height: CIRCULO }}>
             <View style={{ position: "absolute", left: (CIRCULO - CARA) / 2, top: (CIRCULO - CARA) / 2, width: CARA, height: CARA, borderRadius: CARA / 2, backgroundColor: t.faceBg }} />
           </Cristal>
@@ -211,6 +217,7 @@ function CabeceraBase({ estado, conexion, velo }: { estado?: string | null; cone
             <SecreViva
               pose={c.pose}
               size={CARA}
+              pausada={pausada}
               etiqueta={`${NOMBRE_TITULO}${linea ? `: ${linea}` : ""}`}
               alTocar={(n) => {
                 alSoltar(n >= 4 ? "firme" : "suave");
@@ -226,7 +233,8 @@ function CabeceraBase({ estado, conexion, velo }: { estado?: string | null; cone
           }} />
         ) : linea ? (
           <Animated.View entering={quieto ? undefined : FadeIn.duration(FUNDIDO_CONEXION)} exiting={quieto ? undefined : FadeOut.duration(FUNDIDO_CONEXION)}>
-          <Cristal suave radio={13} style={{ marginTop: 6 }}>
+          {/* 10 pt: el aro de «trabajando» sale 3 pt del círculo con 2 de trazo; con 6, la píldora lo pisaba */}
+          <Cristal suave radio={13} style={{ marginTop: 10 }}>
             {/* texto principal (blanco en oscuro) y 600: sobre el cristal, el gris no se leía */}
             <Animated.Text
               key={linea}

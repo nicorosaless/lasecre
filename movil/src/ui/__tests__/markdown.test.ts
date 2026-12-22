@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { analizar, enlacesDe, recortar, textoParaCopiar, textoPlano, type Bloque, type Trozo } from "../markdown";
+import { analizar, analizarVivo, enlacesDe, recortar, textoParaCopiar, textoPlano, vacioVivo, type Bloque, type Trozo } from "../markdown";
 
 const trozos = (b: Bloque | undefined) => (!b || b.k === "codigo" ? [] : b.trozos);
 const plano = (ts: readonly Trozo[]) => ts.map((x) => x.t).join("");
@@ -155,4 +155,36 @@ test("markdown: los enlaces de una burbuja, una vez cada uno, para VoiceOver", (
 test("markdown: enlacesDe deja fuera lo que no se puede abrir (javascript:, file://)", () => {
   const urls = enlacesDe(analizar("[a](javascript:alert(1)) [b](file:///etc/passwd) [c](https://example.com)")).map((e) => e.url);
   assert.deepEqual(urls, ["https://example.com"]);
+});
+
+test("analizarVivo: parsear solo lo que crece da los mismos bloques que el texto entero", () => {
+  const textos = [
+    "Hola **mundo**.\n\nSegundo párrafo con [enlace](https://x.es).\n\n- uno\n- dos\n\n```\ncodigo\n\nmás\n```\n\nFin *ya*.\nOtra línea\n\n## Título\n\n1. a\n2. b",
+    "Uno\n\n\n\nDos\n---\nTres\n\n```js\nabierto\n\nsigue",
+    "Te dejo el texto:\n\n> Hola, Ana:\n>\n> Dos líneas\n> seguidas.\n>\n> - uno\n\nFin.",
+    "Solo una línea larga sin saltos que va creciendo poco a poco",
+  ];
+  for (const t of textos) {
+    let cache = vacioVivo();
+    for (let n = 1; n <= t.length; n += 3) {
+      const parte = t.slice(0, n);
+      cache = analizarVivo(cache, parte);
+      assert.deepEqual(cache.bloques, analizar(parte), `distinto con ${JSON.stringify(parte)}`);
+    }
+    cache = analizarVivo(cache, t);
+    assert.deepEqual(cache.bloques, analizar(t));
+    // si el texto se reescribe (no empieza por lo de antes), vuelve a empezar
+    cache = analizarVivo(cache, "Otra cosa");
+    assert.deepEqual(cache.bloques, analizar("Otra cosa"));
+  }
+});
+
+test("markdown: una cita con «>» no enseña los «>» y cada trozo sigue donde estaba", () => {
+  const fuente = "Te dejo el texto:\n> Hola, **Ana**:\n>\n> Dos líneas\n> seguidas.\nFin.";
+  const bloques = analizar(fuente);
+  assert.deepEqual(
+    bloques.map((b) => [b.k === "codigo" ? b.t : b.trozos.map((x) => x.t).join(""), !!b.cita, b.junto]),
+    [["Te dejo el texto:", false, false], ["Hola, Ana:", true, false], ["Dos líneas\nseguidas.", true, false], ["Fin.", false, false]],
+  );
+  for (const b of bloques) if (b.k !== "codigo") for (const x of b.trozos) if (x.t !== "\n" && !x.t.includes("\n")) assert.equal(fuente.slice(x.desde, x.desde + x.t.length), x.t);
 });

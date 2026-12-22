@@ -38,6 +38,10 @@ INTERVALO_POR_DEFECTO = 1.0
 BARRIDO_POR_DEFECTO = 300.0
 SALUD_POR_DEFECTO = 60.0
 MOTOR_POR_DEFECTO = 5.0
+LATIDO_POR_DEFECTO = 10.0
+# Una pasada puede tardar minutos (la primera tras arrancar pregunta a todas las fuentes) y no
+# es una caída; a partir de aquí el hilo se da por atascado y el latido se calla.
+ATASCO_MAXIMO = 15 * 60.0
 
 # `notificar(solicitud, sesion) -> clarify_id | None`
 Notificador = Callable[[Solicitud, SesionPropietario | None], str | None]
@@ -101,6 +105,8 @@ class Vigilante:
         revisar_salud: Callable[[], InformeSalud] | None = None,
         motor=None,
         cada_motor_s: float = MOTOR_POR_DEFECTO,
+        cada_latido_s: float = LATIDO_POR_DEFECTO,
+        atasco_s: float = ATASCO_MAXIMO,
     ) -> None:
         self.interceptor = interceptor
         self.notificar = notificar
@@ -115,6 +121,9 @@ class Vigilante:
         # plazos, eventos, fuentes de módulos y tareas. Sin motor, solo `pid`.
         self.motor = motor
         self.cada_motor_s = cada_motor_s
+        self.cada_latido_s = cada_latido_s
+        self.atasco_s = atasco_s
+        self._paso_desde: float | None = None
         self._ultimo_motor = 0.0
         self._ha_vuelto = False
         self.intervalo_s = intervalo_s
@@ -307,6 +316,7 @@ class Vigilante:
             target=self._bucle, name="secretaria-vigilante", daemon=True
         )
         self._hilo.start()
+        threading.Thread(target=self._latir, args=(self._hilo,), name="secretaria-latido", daemon=True).start()
         return self._hilo
 
     def parar(self, timeout_s: float = 5.0) -> None:
@@ -317,5 +327,22 @@ class Vigilante:
 
     def _bucle(self) -> None:
         while not self._parar.is_set():
-            self.paso()
+            self._paso_desde = time.monotonic()
+            try:
+                self.paso()
+            finally:
+                self._paso_desde = None
             self._parar.wait(self.intervalo_s)
+
+    def _latir(self, hilo: threading.Thread) -> None:
+        """Mantiene el latido durante las pasadas largas. Con el latido dentro de la pasada,
+        una fuente lenta parecía una caída y la actualización sana se deshacía sola
+        (21-12-2026, «secre doctor falla en plugin»)."""
+        while not self._parar.wait(self.cada_latido_s) and hilo.is_alive():
+            desde = self._paso_desde
+            if self.motor is None or (desde is not None and time.monotonic() - desde > self.atasco_s):
+                continue
+            try:
+                self.motor.mantener_latido()
+            except Exception:  # noqa: BLE001 — sin disco para el latido, se reintenta
+                continue

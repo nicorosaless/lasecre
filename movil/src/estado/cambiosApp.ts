@@ -4,8 +4,6 @@
  * `conexion` del onboarding. Contrato: `docs/lasecre/contratos-app.md` § 2.4 y § 3. Puro, sin React
  * Native.
  */
-import type { Nodo } from "./onboarding";
-import { leerNodo } from "./onboarding";
 
 export type QueCambia = "avisos" | "plazos" | "filtros" | "pastillas" | "silencio" | "ajustes";
 const QUE = new Set<string>(["avisos", "plazos", "filtros", "pastillas", "silencio", "ajustes"]);
@@ -55,7 +53,7 @@ function canal<T>() {
 }
 
 const cambios = canal<CambioApp>();
-const conexiones = canal<Nodo>();
+const conexiones = canal<void>();
 const deshechos = canal<string>();
 const actualizaciones = canal<Record<string, unknown>>();
 /** El SSE `actualizacion` (§6.5): la fase en directo para la pantalla «Actualizar». */
@@ -69,8 +67,7 @@ export const alConexion = conexiones.escuchar;
 export const avisarDeshecho = deshechos.avisar;
 export const alDeshecho = deshechos.escuchar;
 
-/** El `data:` de `conexion`: `{nodo: {...}}`. Lo que no sirve se ignora. */
-export function avisarConexion(d: { nodo?: unknown }): void {
-  const n = leerNodo(d.nodo);
-  if (n) conexiones.avisar(n);
+/** El SSE `conexion`: algo se ha encendido en el ordenador. Solo avisa; el onboarding vuelve a leer. */
+export function avisarConexion(): void {
+  conexiones.avisar();
 }

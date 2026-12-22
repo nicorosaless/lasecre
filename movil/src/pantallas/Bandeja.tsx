@@ -32,7 +32,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
-import Animated, { Easing, FadeIn, FadeOut, LinearTransition, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { Easing, FadeIn, FadeOut, LayoutAnimationConfig, LinearTransition, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 
@@ -82,7 +82,7 @@ import { useModo } from "../estado/modo";
 import { useAccionesPestana, usePestana } from "../estado/pestana";
 import { useAccionesChatReal, useAvisos, useClienteReal, usePlazos } from "../estado/real";
 import { TemaLocal, useApariencia, useTema, useTemaPantalla } from "../tema/apariencia";
-import { conFondoGris, CROMO, extraBandeja, T, type Tema } from "../tema/tokens";
+import { conFondoGris, CROMO, extraBandeja, type Tema } from "../tema/tokens";
 import { Vacio, VeloAbajo, VeloArriba, toque } from "../ui/base";
 import { useAviso } from "../ui/aviso";
 import { deslizamientoFila, resuelveAlSoltar } from "../ui/geometria";
@@ -323,6 +323,13 @@ const etiquetaRapida = (e: Elemento) => {
   return p === "hecho" ? "Hecho" : p === "archivar" ? "Archivar" : null;
 };
 
+/*
+ * Lo que se recoloca al resolver o abrir algo: corto y sin muelle (rendimiento, 2026-12-20; el
+ * muelle de antes tardaba medio segundo en asentarse y recalculaba la lista entera cuadro a cuadro).
+ * Al filtrar o cambiar de vista la lista se cambia de golpe, sin transiciones (`LayoutAnimationConfig`).
+ */
+const RECOLOCA = LinearTransition.duration(180).easing(Easing.out(Easing.quad));
+
 /* ---------- «Para ti» ---------- */
 
 const TarjetaParaTi = memo(function TarjetaParaTi({
@@ -340,7 +347,7 @@ const TarjetaParaTi = memo(function TarjetaParaTi({
   const caliente = !!e.vence || e.urgente;
   const icono: NombreIcono | null = caliente ? null : e.pideRespuesta ? "responder" : e.vigilando ? "eye" : ICONO_ORIGEN[e.origen];
   return (
-    <Animated.View entering={FadeIn.duration(260)} exiting={FadeOut.duration(200)} layout={LinearTransition.springify().damping(22).stiffness(180)} style={{ marginBottom: 10 }}>
+    <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(180)} layout={RECOLOCA} style={{ marginBottom: 10 }}>
       <Caja style={{ overflow: "hidden" }}>
         <Deslizable etiqueta={etiquetaRapida(e)} fondo={t.card} onResolver={() => void actuar(e.aviso, principalAviso(e.aviso) ?? "hecho")}>
           <Pressable
@@ -503,7 +510,7 @@ function BloqueTemaVista({
     </Pressable>
   );
   return (
-    <Animated.View layout={LinearTransition.springify().damping(22).stiffness(180)} style={{ marginBottom: 12 }}>
+    <Animated.View layout={RECOLOCA} style={{ marginBottom: 12 }}>
       <Caja style={{ overflow: "hidden" }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 13, paddingBottom: 5, paddingHorizontal: 16 }}>
           <Text accessibilityRole="header" numberOfLines={1} style={{ flex: 1, fontSize: 17, lineHeight: 22, fontWeight: "600", color: t.t1 }}>
@@ -658,6 +665,7 @@ function Busqueda({
   abrir,
   abrirPlazo,
   preguntar,
+  hoja,
 }: {
   visible: boolean;
   alCerrar: () => void;
@@ -669,6 +677,8 @@ function Busqueda({
   abrir: (e: Elemento) => void;
   abrirPlazo: () => void;
   preguntar: Fuente["preguntar"];
+  /** la hoja del aviso abierto desde la búsqueda: va dentro de su modal para subir encima */
+  hoja?: ReactNode;
 }) {
   const t = useTema();
   const x = extraBandeja(t);
@@ -723,9 +733,12 @@ function Busqueda({
   };
   const tocar = (r: Resultado) => {
     if (q.trim()) recordar(q);
-    alCerrar();
-    if (r.elemento) setTimeout(() => abrir(r.elemento!), T.navegar);
-    else abrirPlazo();
+    // el aviso sube encima de la búsqueda, sin esperar a que se cierre (`hoja`); al cerrarlo vuelves a los resultados
+    if (r.elemento) abrir(r.elemento);
+    else {
+      alCerrar();
+      abrirPlazo();
+    }
   };
 
   const fuentes = resp ? resp.fuentes.map((id) => porId.get(id)).filter((r): r is Resultado => !!r) : [];
@@ -903,6 +916,7 @@ function Busqueda({
             </Animated.View>
           ) : null}
         </KeyboardAvoidingView>
+        {hoja}
       </TemaLocal>
     </Modal>
   );
@@ -1134,6 +1148,21 @@ function BandejaV3({ f, toast, avisar }: { f: Fuente; toast: ReactNode; avisar: 
     if (x !== undefined) verPastilla(x);
   }, [pastilla]);
 
+  /*
+   * Con un filtro puesto, la pastilla activa no se pierde bajo el buscador al bajar: cuando la fila
+   * de pastillas pasa por debajo, una copia se queda fija bajo el campo.
+   */
+  const [pastillasDebajo, setPastillasDebajo] = useState(false);
+  const debajo = useSharedValue(false);
+  const alScroll = useAnimatedScrollHandler({
+    onScroll: (ev) => {
+      const d = ev.contentOffset.y > 24;
+      if (d !== debajo.value) {
+        debajo.value = d;
+        scheduleOnRN(setPastillasDebajo, d);
+      }
+    },
+  });
   const refresco = useTirarParaRecargar(f.recargar, ins.top + CROMO.cabecera + 58);
   const arriba = ins.top + CROMO.cabecera + 8;
   const filtrandoHoja = !vacia(sel) && pastilla === null;
@@ -1188,11 +1217,15 @@ function BandejaV3({ f, toast, avisar }: { f: Fuente; toast: ReactNode; avisar: 
   );
 
   const vacioTodo = f.avisos && !filtrados.length;
+  const claveSeleccion = JSON.stringify(sel);
+  const fija = pastillasDebajo ? nombreActivo : null;
+  const hoja = <HojaAviso key={abierto ?? ""} a={todos.find((a) => a.id === abierto) ?? null} alCerrar={() => setAbierto(null)} actuar={f.actuar} />;
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScrollView refreshControl={refresco} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: arriba + 58, paddingBottom: 140 }}>
+      <Animated.ScrollView onScroll={alScroll} scrollEventThrottle={16} refreshControl={refresco} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: arriba + 58, paddingBottom: 140 }}>
         {cabeceraLista}
+        <LayoutAnimationConfig key={`${vista}:${claveSeleccion}`} skipEntering skipExiting>
         {vacioTodo ? (
           <View style={{ paddingHorizontal: 16 }}>
             {vacia(sel) ? (
@@ -1207,7 +1240,7 @@ function BandejaV3({ f, toast, avisar }: { f: Fuente; toast: ReactNode; avisar: 
               <TarjetaParaTi key={e.id} e={e} ahora={f.ahora} abrir={abrir} actuar={f.actuar} />
             ))}
             {imp.resto.length ? (
-              <Animated.View layout={LinearTransition.springify().damping(22).stiffness(180)}>
+              <Animated.View layout={RECOLOCA}>
                 <CabeceraGrupo titulo="El resto" derecha={imp.restoSinLeer ? `${imp.restoSinLeer} sin leer` : undefined} arriba={imp.paraTi.length ? 14 : 0} />
                 <Caja style={{ overflow: "hidden" }}>
                   {imp.resto.map((e, i) => (
@@ -1236,17 +1269,30 @@ function BandejaV3({ f, toast, avisar }: { f: Fuente; toast: ReactNode; avisar: 
             />
           ))
         )}
-      </ScrollView>
+        </LayoutAnimationConfig>
+      </Animated.ScrollView>
 
       {/* la búsqueda, siempre a la vista: fondo opaco hasta el campo y luego se funde, para que no se lea lo que pasa por debajo */}
-      <VeloArriba alto={arriba + 48 + 28} opaco={arriba + 48 + 4} />
+      <VeloArriba alto={arriba + 48 + 28 + (fija ? 50 : 0)} opaco={arriba + 48 + 4 + (fija ? 50 : 0)} />
       <View style={{ position: "absolute", top: arriba, left: 16, right: 16, zIndex: 16 }}>
         <CampoBusqueda alAbrir={() => setBuscando(true)} alFiltros={() => setFiltrosAbiertos(true)} filtrando={filtrandoHoja} />
       </View>
+      {fija ? (
+        <Animated.View entering={FadeIn.duration(150)} exiting={FadeOut.duration(120)} style={{ position: "absolute", top: arriba + 48 + 8, left: 16, zIndex: 16, flexDirection: "row" }}>
+          <PastillaVista
+            nombre={fija}
+            cuenta={filtrados.length}
+            on
+            icono={pastilla === "vigilando" ? "eye" : undefined}
+            onPress={() => (pastilla ? elegirPastilla(pastilla) : setFiltrosAbiertos(true))}
+          />
+        </Animated.View>
+      ) : null}
       <VeloAbajo alto={112} opaco={CROMO.tabsAbajo} />
 
+      {buscando ? (
       <Busqueda
-        visible={buscando}
+        visible
         alCerrar={() => setBuscando(false)}
         elementos={elementos}
         plazos={f.plazos}
@@ -1256,9 +1302,12 @@ function BandejaV3({ f, toast, avisar }: { f: Fuente; toast: ReactNode; avisar: 
         abrir={abrir}
         abrirPlazo={() => setPestana("plazos")}
         preguntar={f.preguntar}
+        hoja={hoja}
       />
+      ) : null}
+      {filtrosAbiertos ? (
       <HojaFiltrosV3
-        visible={filtrosAbiertos}
+        visible
         elementos={elementos}
         ahora={f.ahora}
         inicial={sel}
@@ -1281,7 +1330,8 @@ function BandejaV3({ f, toast, avisar }: { f: Fuente; toast: ReactNode; avisar: 
         }}
         alCerrar={() => setFiltrosAbiertos(false)}
       />
-      <HojaAviso key={abierto ?? ""} a={todos.find((a) => a.id === abierto) ?? null} alCerrar={() => setAbierto(null)} actuar={f.actuar} />
+      ) : null}
+      {buscando ? null : hoja}
       {toast}
     </View>
   );

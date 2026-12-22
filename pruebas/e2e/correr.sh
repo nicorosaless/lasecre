@@ -30,9 +30,12 @@ git -C "$ctx/hermes" rev-parse --short=8 HEAD | grep -q "^$COMMIT_HERMES" \
   || git -C "$ctx/hermes" checkout -q "$COMMIT_HERMES"
 echo "hermes en $(git -C "$ctx/hermes" rev-parse --short=8 HEAD)"
 mkdir -p "$ctx/repo"
-# El worktree tal cual (también lo no commiteado de otros agentes), sin lo pesado.
+# El worktree tal cual (también lo no commiteado de otros agentes), sin lo pesado
+# ni la capa de la instancia del autor (config/instancia: WhatsApp, crons y unidades
+# de su caja). Un ordenador de prueba es una instancia nueva, como el árbol público
+# que instala pruebas/limpia/escaner.sh.
 git -C "$REPO" ls-files -co --exclude-standard -z \
-  | grep -zv -E '^(movil|mac|voz|ios|docs)/' \
+  | grep -zv -E '^(movil|mac|voz|ios|docs|config/instancia)/' \
   | (cd "$REPO" && xargs -0 tar -cf - --no-recursion 2>/dev/null) | tar -xf - -C "$ctx/repo"
 cp -r "$REPO/pruebas/e2e" "$ctx/e2e"
 cp "$(command -v uv)" "$ctx/uv"
@@ -45,7 +48,7 @@ build=$(( $(date +%s) - inicio ))
 
 echo "== pasada (sin red, 4 GB, 4 CPU)"
 set +e
-docker run --name "$NOMBRE" --rm --network none --memory 4g --cpus 4 naru-e2e:latest
+docker run --init --name "$NOMBRE" --rm --network none --memory 4g --cpus 4 naru-e2e:latest
 rc=$?
 set -e
 total=$(( $(date +%s) - inicio ))

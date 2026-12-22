@@ -187,7 +187,9 @@ def fecha_entera(momento: datetime, ahora: datetime) -> str:
         return "mañana"
     if (local - hoy).days == -1:
         return "ayer"
-    return f"el {_DIAS[local.weekday()]} {local.day} de {_MESES[local.month - 1]}"
+    # A más de medio año, sin el año un plazo lejano parece ya vencido.
+    anio = f" de {local.year}" if local.year != hoy.year and abs((local - hoy).days) > 180 else ""
+    return f"el {_DIAS[local.weekday()]} {local.day} de {_MESES[local.month - 1]}{anio}"
 
 
 def _quien(fila, de: str, plazo: dict) -> str:

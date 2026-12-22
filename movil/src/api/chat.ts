@@ -90,13 +90,16 @@ export type EstadoChat = {
   ultimoSeq: number;
   primerSeq: number | null;
   turno: { id: string; paso: string | null } | null;
+  /** la caja no tiene nada antes de `primerSeq` (lo podó): «cargar anteriores» no vuelve a pedir */
+  sinAnteriores?: boolean;
   /** tokens de cajita que llegaron antes que su tarjeta */
   huerfanos: Record<string, Verificacion & { token: string; etiqueta: string; campo: string }>;
   contador: number;
 };
 
 export type AccionChat =
-  | { tipo: "historial"; eventos: Registro[]; ultimoSeq: number }
+  /** `antes`: la página pedida con `?antes=` (cargar anteriores); vacía, ya no hay más atrás */
+  | { tipo: "historial"; eventos: Registro[]; ultimoSeq: number; antes?: number }
   /** `ahora`: ms locales; el `creado` de un mensaje que empieza a escribirse */
   | { tipo: "sse"; evento: EventoChat; ahora?: number }
   | { tipo: "local"; uid: string; texto: string; ahora: number; adjuntos?: AdjuntoMensaje[] }
@@ -315,6 +318,7 @@ export function reducir(e: EstadoChat, a: AccionChat): EstadoChat {
     case "historial": {
       let s = a.eventos.reduce(persistido, e);
       s = { ...s, ultimoSeq: Math.max(s.ultimoSeq, a.ultimoSeq) };
+      if (a.antes !== undefined && !a.eventos.some((r) => typeof r.seq === "number" && r.seq < (a.antes as number))) s = { ...s, sinAnteriores: true };
       return s;
     }
     case "sse":
@@ -404,17 +408,52 @@ export type VistaChat = {
   barras: string[];
   ultimoSeq: number;
   primerSeq: number | null;
+  /** queda algo más atrás que pedir con `?antes=` */
+  hayAnteriores: boolean;
 };
 
 type TareaChat = Pick<import("../datos/navegador").Tarea, "iniciada" | "control" | "estado">;
 
-export function vista(e: EstadoChat, tareas: readonly TareaChat[] = []): VistaChat {
-  const items = Object.values(e.items).sort((a, b) => {
+/* El orden de la última vista: un `delta` solo cambia el texto de un mensaje, y reordenar todo el
+   hilo en cada token sobra. Si las claves y su `seq`/`orden` son los mismos, se reutiliza. */
+let ordenPrevio: { items: Record<string, ItemChat>; claves: string[] } | null = null;
+
+function ordenar(items: Record<string, ItemChat>): ItemChat[] {
+  const p = ordenPrevio;
+  if (p && p.items !== items) {
+    let igual = true;
+    let n = 0;
+    for (const k in items) {
+      n++;
+      const a = items[k]!;
+      const b = p.items[k];
+      if (!b || a.seq !== b.seq || a.orden !== b.orden) {
+        igual = false;
+        break;
+      }
+    }
+    if (igual && n === p.claves.length) {
+      ordenPrevio = { items, claves: p.claves };
+      return p.claves.map((k) => items[k]!);
+    }
+  } else if (p) return p.claves.map((k) => items[k]!);
+  const lista = Object.values(items).sort((a, b) => {
     if (a.seq !== null && b.seq !== null) return a.seq - b.seq;
     if (a.seq !== null) return -1;
     if (b.seq !== null) return 1;
+    // Lo que la secre aún escribe va al final: su `final` tendrá el `seq` más alto. Un mensaje mío
+    // que sale entretanto va encima desde el principio, y no salta al confirmarse.
+    const pa = a.clase === "mensaje" && a.provisional;
+    const pb = b.clase === "mensaje" && b.provisional;
+    if (pa !== pb) return pa ? 1 : -1;
     return a.orden - b.orden;
   });
+  ordenPrevio = { items, claves: lista.map((i) => i.clave) };
+  return lista;
+}
+
+export function vista(e: EstadoChat, tareas: readonly TareaChat[] = []): VistaChat {
+  const items = ordenar(e.items);
   // El servidor registra el inicio de la tarea con precisión de segundos.
   const yo = [...items].reverse().find(i => i.clase === "mensaje" && i.quien === "yo");
   const desde = Math.floor(Date.parse(yo?.creado ?? "") / 1000) * 1000;
@@ -428,7 +467,8 @@ export function vista(e: EstadoChat, tareas: readonly TareaChat[] = []): VistaCh
     .filter((i): i is ItemAprobacion => i.clase === "aprobacion" && i.st === "cuenta")
     .sort((a, b) => (b.hasta ?? 0) - (a.hasta ?? 0))
     .map((i) => i.id);
-  return { items, escribiendo, estado: pausa ? null : e.turno?.paso ?? null, esperando, barras, ultimoSeq: e.ultimoSeq, primerSeq: e.primerSeq };
+  const hayAnteriores = e.primerSeq !== null && e.primerSeq > 1 && !e.sinAnteriores;
+  return { items, escribiendo, estado: pausa ? null : e.turno?.paso ?? null, esperando, barras, ultimoSeq: e.ultimoSeq, primerSeq: e.primerSeq, hayAnteriores };
 }
 
 export function segundosRestantes(hasta: number | undefined, ahora: number): number {

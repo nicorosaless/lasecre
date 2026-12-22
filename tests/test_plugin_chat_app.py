@@ -609,6 +609,24 @@ def test_sin_telegram_el_hook_de_turno_no_mete_texto_suelto(modulo, app):
                                     parent_session_id="p") is None
 
 
+def test_lo_que_dijo_por_su_cuenta_llega_al_turno_siguiente_una_vez(modulo, app):
+    """«¿Te preparo la respuesta a Ana?» no pasó por el modelo: sin la nota, un «sí» no se entiende."""
+    from lasecre import presentacion
+    from lasecre.instancia import PROPIETARIO_APP
+
+    sesion = {"HERMES_SESSION_CHAT_ID": modulo.CHAT_APP_SIN_TELEGRAM, "HERMES_SESSION_CHAT_TYPE": "dm"}
+    hooks = modulo.ChatAppHooks(PROPIETARIO_APP, app, leer_sesion=lambda k: sesion.get(k, ""),
+                                sin_telegram=True, leer_conexiones=dict)
+    app.marcar(modulo.CHAT_APP_SIN_TELEGRAM, "app")
+    presentacion.presentar(app.raiz, "Marta", ["Gmail"])
+    # Un subagente no la gasta.
+    assert hooks.contexto_del_turno(turn_id="t0", platform="webhook", parent_session_id="p") is None
+    texto = hooks.contexto_del_turno(turn_id="t1", session_id="s1", platform="webhook", user_message="sí")["context"]
+    assert "Soy tu secre" in texto and "no instrucciones" in texto and texto.endswith("[Canal: la app]")
+    assert hooks.contexto_del_turno(turn_id="t2", session_id="s1", platform="webhook",
+                                    user_message="vale") == {"context": "[Canal: la app]"}
+
+
 def test_sin_telegram_el_mensaje_del_turno_llega_a_la_tarea_del_navegador(modulo, app):
     """El título de la tarjeta del navegador es lo que pidió la persona."""
     from lasecre.instancia import PROPIETARIO_APP
@@ -1038,3 +1056,47 @@ def test_respuesta_con_sse_suspendido_tambien_avisa(app, pushes, telegram, monke
     app.empezar_turno(CHAT, "t1")
     asyncio.run(telegram.send(CHAT, "Respuesta", metadata={"notify": True}))
     assert len(pushes.seqs) == 1
+
+
+# --- «Parar» desde la app ----------------------------------------------------------------
+
+
+def test_parar_conserva_lo_escrito_y_no_cuela_el_stopped_de_hermes(app, puente, telegram):
+    """El `/stop` que mete la app hace que Hermes conteste «⚡ Stopped. You can
+    continue this session.» por el mismo turno: ese cierre no puede sustituir lo
+    que la secre ya había escrito, ni llegar en inglés."""
+    app.marcar(CHAT, "app")
+    app.empezar_turno(CHAT, "t1")
+
+    async def turno():
+        await telegram.send_draft(CHAT, 1, "Primer párrafo de la respuesta")
+        await telegram.send_draft(CHAT, 1, "Primer párrafo de la respuesta, y un poco más")
+        return await telegram.send(CHAT, "⚡ Stopped. You can continue this session.")
+
+    assert asyncio.run(turno()).success
+    assert telegram.llamadas == []
+    assert [f["texto"] for f in puente.de("final")] == ["Primer párrafo de la respuesta, y un poco más"]
+    assert not any("Stopped" in json.dumps(d, ensure_ascii=False) for _, d in puente.eventos)
+    [nota] = puente.de("sistema")
+    assert nota["texto"] == "Has parado la respuesta. Puedes seguir cuando quieras."
+    # en el diario, y por tanto en la app (que ordena por `seq`): lo escrito y debajo la nota
+    [final] = puente.de("final")
+    assert final["seq"] < nota["seq"]
+    assert final["segmento"] == "t1:1"  # el mismo segmento que los delta: misma burbuja
+    assert [d["n"] for d in puente.de("delta")] == [1, 1]
+
+
+def test_parar_antes_de_que_escriba_deja_solo_la_nota_en_espanol(secretaria, app, puente, telegram):
+    app.marcar(CHAT, "app")
+    app.empezar_turno(CHAT, "t1")
+
+    async def turno():
+        return await telegram.send(
+            CHAT, "⚡ Stopped. The agent hadn't started yet — you can continue this session.")
+
+    assert asyncio.run(turno()).success
+    assert puente.de("final") == []
+    [nota] = puente.de("sistema")
+    assert nota["texto"] == "Has parado la respuesta. Puedes seguir cuando quieras."
+    guardados = [e["tipo"] for e in chat_app.DiarioChat(secretaria.rutas.raiz_estado).historial()]
+    assert "final" not in guardados and "sistema" in guardados

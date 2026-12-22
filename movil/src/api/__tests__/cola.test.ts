@@ -117,3 +117,68 @@ test("cola: un mensaje con adjuntos guarda sus ids (y vale sin texto); sin nada,
   await c.vaciar(async (x) => void enviados.push(x.adjuntos?.map((y) => y.id)));
   assert.deepEqual(enviados, [["ID-A", "ID-B"]]);
 });
+
+/** Un almacén lento, como AsyncStorage: cada lectura y escritura cede el turno. */
+function almacenLento(): Almacen & { datos: Map<string, string> } {
+  const datos = new Map<string, string>();
+  const ceder = () => new Promise((r) => setTimeout(r, 1));
+  return {
+    datos,
+    getItem: async (k) => {
+      await ceder();
+      return datos.get(k) ?? null;
+    },
+    setItem: async (k, v) => {
+      await ceder();
+      datos.set(k, v);
+    },
+  };
+}
+
+test("cola: lo que se pone mientras se vacía sale en el mismo vaciado (no espera 20 s)", async () => {
+  const c = crearCola(almacenLento());
+  const e1 = await c.poner("uno");
+  const enviados: string[] = [];
+  let segundo: Promise<{ uid: string }> | null = null;
+  const r = await c.vaciar(async (e) => {
+    enviados.push(e.uid);
+    if (!segundo) segundo = c.poner("dos");
+    await new Promise((res) => setTimeout(res, 5));
+  });
+  const e2 = await segundo!;
+  assert.deepEqual(enviados, [e1.uid, e2.uid]);
+  assert.deepEqual(r.enviados, [e1.uid, e2.uid]);
+  assert.deepEqual(await c.pendientes(), []);
+});
+
+test("cola: poner a la vez que se vacía nunca pierde un mensaje sin enviar", async () => {
+  const c = crearCola(almacenLento());
+  await c.poner("uno");
+  const puestos: Promise<{ uid: string }>[] = [];
+  const vaciado = c.vaciar(async () => {
+    // fallo de red: lo que había se queda; lo nuevo también
+    throw new SinRed("sin red");
+  });
+  for (let i = 0; i < 5; i++) puestos.push(c.poner(`n${i}`));
+  await vaciado;
+  const uids = (await Promise.all(puestos)).map((e) => e.uid);
+  const quedan = (await c.pendientes()).map((e) => e.uid);
+  for (const u of uids) assert.ok(quedan.includes(u), "un mensaje puesto durante el vaciado se perdió");
+  assert.equal(quedan.length, 6);
+});
+
+test("cola: vaciar mientras se pone y se envía bien no deja nada colgado ni duplica", async () => {
+  const c = crearCola(almacenLento());
+  const vistos: string[] = [];
+  const enviar = async (e: { uid: string }) => {
+    vistos.push(e.uid);
+  };
+  const ps = [c.poner("a"), c.poner("b"), c.poner("c")];
+  const v1 = c.vaciar(enviar);
+  ps.push(c.poner("d"));
+  await Promise.all([...ps, v1]);
+  await c.vaciar(enviar);
+  assert.equal(new Set(vistos).size, vistos.length, "se mandó algo dos veces");
+  assert.equal(vistos.length, 4);
+  assert.deepEqual(await c.pendientes(), []);
+});

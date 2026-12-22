@@ -67,6 +67,12 @@ def raco_api(servicio: Servicio, ruta: str, parametros: dict | None = None) -> d
     from lasecre_upc.raco.api import ApiRacoError
 
     try:
+        if ruta.strip("/") == "jo/examens":      # la API no la tiene: la junta `examenes`
+            from datetime import datetime, timezone
+
+            from lasecre_upc import examenes
+
+            return {"ok": True, "ruta": ruta, "datos": examenes.mis_examenes(_api_raco(servicio), datetime.now(timezone.utc))}
         datos = _api_raco(servicio).get(ruta, {str(k): str(v) for k, v in (parametros or {}).items()})
     except ApiRacoError as exc:
         return {"ok": False, "estado": exc.estado, "error": str(exc)}
@@ -126,19 +132,24 @@ def _enlace_nuevo_de_adjunto(servicio: Servicio, url: str) -> str | None:
     return None
 
 
+def _api_atenea(servicio: Servicio):
+    from lasecre_upc.atenea import ApiAtenea, token_guardado
+
+    return ApiAtenea(token=lambda: token_guardado(servicio.rutas.raiz_estado))
+
+
 def atenea_api(servicio: Servicio, funcion: str, parametros: dict | None = None) -> dict:
     """Una función de lectura de los servicios web de Atenea."""
-    from lasecre_upc.atenea import ApiAtenea, AteneaError
+    from lasecre_upc.atenea import AteneaError
 
     try:
-        datos = ApiAtenea().llamar(funcion, parametros or {})
+        datos = _api_atenea(servicio).llamar(funcion, parametros or {})
     except AteneaError as exc:
         return {"ok": False, "estado": exc.estado, "error": str(exc)}
     return {"ok": True, "funcion": funcion, "datos": datos}
 
 
 def _descargar_por_api(servicio: Servicio, url: str, carpeta: str | None) -> dict:
-    from lasecre_upc.atenea import ApiAtenea
     from lasecre_upc.raco.api import ApiRacoError
     from lasecre_upc.raco.descargas import DescargaError, guardar, nombre_de
 
@@ -146,7 +157,7 @@ def _descargar_por_api(servicio: Servicio, url: str, carpeta: str | None) -> dic
     renovado = None
     try:
         try:
-            r = (_api_raco(servicio) if host == "api.fib.upc.edu" else ApiAtenea()).descargar(url)
+            r = (_api_raco(servicio) if host == "api.fib.upc.edu" else _api_atenea(servicio)).descargar(url)
         except ApiRacoError as exc:
             if exc.estado != "no_encontrado" or "/avisos/adjunt/" not in url:
                 raise

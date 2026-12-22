@@ -31,6 +31,9 @@ from lasecre import instancia as _instancia
 from lasecre.util.fs import escribir_atomico
 
 LATIDO = "latido.json"
+# Uno por proceso con el plugin. Puede haber varios (la voz de una instancia levanta otro Hermes
+# con el mismo plugin y estado): con un solo fichero se pisaban y el gateway parecía sin plugin.
+LATIDOS = "latidos"
 DORMIDA = "dormida.json"
 MODELO = "modelo-estado.json"
 SIN_LATIDO = timedelta(minutes=2)
@@ -72,11 +75,42 @@ def _local(momento: datetime) -> str:
 # --- latido y hueco --------------------------------------------------------------------
 
 def latir(raiz: Path, ahora: datetime | None = None) -> None:
-    _escribir(raiz, LATIDO, {"cuando": _ahora(ahora).isoformat(timespec="seconds"), "pid": os.getpid()})
+    momento = _ahora(ahora)
+    datos = {"cuando": momento.isoformat(timespec="seconds"), "pid": os.getpid()}
+    _escribir(raiz, LATIDO, datos)
+    _escribir(Path(raiz) / LATIDOS, f"{os.getpid()}.json", datos)
+    for otro in (Path(raiz) / LATIDOS).glob("[0-9]*.json"):
+        cuando = _fecha(_leer(otro.parent, otro.name).get("cuando"))
+        if cuando is None or momento - cuando > UMBRAL_DORMIDA:
+            otro.unlink(missing_ok=True)
+
+
+def late_este_proceso(raiz: Path) -> bool:
+    return (Path(raiz) / LATIDOS / f"{os.getpid()}.json").is_file()
 
 
 def ultimo_latido(raiz: Path) -> datetime | None:
     return _fecha(_leer(raiz, LATIDO).get("cuando"))
+
+
+def plugin_en_gateway(raiz: Path, pid: int | None = None, ahora: datetime | None = None) -> bool | None:
+    """¿Corre el plugin de la secre dentro del gateway? El latido solo lo escribe
+    el vigilante del plugin, desde el proceso del gateway y con su `pid`: un
+    gateway de Hermes que arrancó sin el plugin («Failed to load plugin
+    'lasecre'», 20-12-2026) contesta, pero no late.
+
+    True: latido fresco (y, si se da `pid`, de ese proceso). False: hay latido,
+    pero viejo o de otro proceso (el de antes del reinicio). None: nunca latió.
+    """
+    datos = _leer(raiz, LATIDO)
+    if pid:   # el suyo; sin él (una versión de antes), el común
+        datos = _leer(Path(raiz) / LATIDOS, f"{pid}.json") or datos
+    cuando = _fecha(datos.get("cuando"))
+    if cuando is None:
+        return None
+    if _ahora(ahora) - cuando > SIN_LATIDO:
+        return False
+    return not pid or datos.get("pid") == pid
 
 
 def al_arrancar(raiz: Path, ahora: datetime | None = None,

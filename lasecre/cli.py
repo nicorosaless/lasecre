@@ -11,6 +11,7 @@ JSON. El dueño de la reserva es el directorio del hilo: un worktree por hilo.
     secre cua-memoria listar | revocar <id>
     secre cua <herramienta> [json]  # una tool de cua-driver en el display :0
     secre setup <paso> [opciones]   # estado, dueno, modelo, composio, apps, modulos, servicios, emparejar, apns
+    secre emparejar                 # el QR para el iPhone, en la terminal
     secre doctor [--a-fondo]        # ¿está la instancia sana?
     secre actualizar [--ahora|--volver|--canal …]   # versión nueva, a prueba
     secre lector [--sin-modelo]     # lee el correo y el calendario conectados (su timer)
@@ -27,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -77,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
         return _setup(args[1:])
     if args[0] == "doctor":
         return _doctor(args[1:])
+    if args[0] == "emparejar":
+        return _emparejar(args[1:])
     if args[0] == "actualizar":
         from lasecre import actualizar_cli
         return actualizar_cli.main(args[1:])
@@ -177,6 +181,7 @@ def _parser_setup() -> argparse.ArgumentParser:
     ap = sub.add_parser("apns")
     de_donde = ap.add_mutually_exclusive_group(required=True)
     de_donde.add_argument("--p8", help="ruta del fichero AuthKey_<KID>.p8 (nunca su contenido)")
+    de_donde.add_argument("--p8-stdin", action="store_true", help="el contenido de la .p8, por la entrada")
     de_donde.add_argument("--desde-pw", nargs="?", const="lasecre-apns-p8", metavar="ENTRADA",
                           help="la entrada de `pw` con el .p8 en base64 (la caja del autor)")
     ap.add_argument("--kid")
@@ -221,12 +226,34 @@ def _setup(args: list[str]) -> int:
     return _imprimir(setup.emparejar(ent, nombre=a.nombre))
 
 
+def _emparejar(args: list[str]) -> int:
+    """`secre emparejar`: el QR y el código, para leerlos en la terminal (sin JSON)."""
+    from lasecre import setup
+    if args:
+        print("uso: secre emparejar", file=sys.stderr)
+        return 2
+    r = setup.emparejar(_entorno())
+    if r["estado"] != "hecho":
+        print(r["detalle"], file=sys.stderr)
+        return 1
+    print(r["qr"])
+    print(f"  Sin cámara: en la app, «Tengo un código», {r['url']} y {r['codigo_corto']}")
+    # Recién instalada, `~/.local/bin` aún no está en el PATH de esa terminal: la ruta entera.
+    orden = "secre" if shutil.which("secre", path=os.environ.get("SECRE_PATH_ORIGINAL")) else "~/.local/bin/secre"
+    print(f"  Vale 10 minutos y para un iPhone. Para otro QR: {orden} emparejar")
+    return 0
+
+
 def _apns(a: argparse.Namespace) -> dict:
     from lasecre import clave_apns
     raiz = _entorno().raiz
     try:
         if a.desde_pw:
             return clave_apns.instalar_desde_pw(raiz, a.desde_pw, kid=a.kid, equipo=a.equipo, topic=a.topic)
+        if a.p8_stdin:   # sin nombre de fichero: el id de la clave es el que trae el repo
+            pem = sys.stdin.buffer.read(clave_apns._TOPE_BYTES + 1)
+            return clave_apns.guardar(pem, raiz, kid=a.kid or clave_apns.defecto().get("kid") or "",
+                                      equipo=a.equipo, topic=a.topic)
         return clave_apns.instalar(a.p8, raiz, kid=a.kid, equipo=a.equipo, topic=a.topic,
                                    borrar_original=a.borrar_original)
     except clave_apns.ClaveInvalida as exc:

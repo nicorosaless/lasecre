@@ -87,6 +87,12 @@ class Modulo:
     # Sus nodos del onboarding (`lasecre.onboarding.NodoModulo`, contratos-app §2.1):
     # Entorno de setup -> (nodo, …). El ordenador los publica; la app no conoce ninguno.
     onboarding: Callable[[Any], tuple] | None = None
+    # Sus logos de «Tus herramientas» (`lasecre.onboarding_v2.Herramienta`): Entorno de setup ->
+    # (herramienta, …). Solo las que funcionan aquí, estén o no activas: conectar activa el módulo.
+    herramientas_onboarding: Callable[[Any], tuple] | None = None
+    # Una pasada de lectura de fondo de lo suyo (`lasecre.lector`): (raiz, ahora) -> informe,
+    # o None si la persona no lo ha conectado.
+    lector: Callable[[Path, Any], dict | None] | None = None
     # Perfiles de `web_*` (`lasecre.web.Perfil`): () -> (perfil, …). Se importan al usarse.
     perfiles_web: Callable[[], tuple] | None = None
     # Cómo se cuentan sus pasos (`lasecre.narracion.de_modulos`): () -> dict.

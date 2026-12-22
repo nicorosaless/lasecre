@@ -1,20 +1,21 @@
 import { useTelefono } from "../estado/telefono";
-import { memo, useEffect, useRef, type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
-import Animated, { Easing, interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { cancelAnimation, Easing, interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { scheduleOnRN } from "react-native-worklets";
+import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
+import { useIsFocused } from "@react-navigation/native";
+import { Freeze } from "react-freeze";
 
 import { BANDEJA, dia, NOMBRE_TITULO } from "../datos/demo";
 import { capacidadesUI, conexionesPorArreglar } from "../estado/capacidades";
 import { PESTANAS, useDemo, type Pestana } from "../estado/demo";
 import { useModo } from "../estado/modo";
 import { useAccionesPestana, usePestana } from "../estado/pestana";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-
-import { CLAVE_ONBOARDING, ensenarQuiz } from "../estado/onboarding";
-import { useAvisos, useClienteReal, useConexiones } from "../estado/real";
+import type { Cliente } from "../api/cliente";
+import { ensenarOnboarding, leerOnboarding } from "../estado/onboarding";
+import { useAvisos, useClienteReal, useConexiones, useInstancia } from "../estado/real";
 import { useNav } from "../navegacion";
 import { ChatPantalla, useEstadoChatCabecera, useTecladoVisible } from "../pantallas/Chat";
 import { BandejaPantalla, useTemaBandeja } from "../pantallas/Bandeja";
@@ -22,7 +23,7 @@ import { EspaciosPantalla } from "../pantallas/Espacios";
 import { IdeasPantalla } from "../pantallas/Ideas";
 import { PlazosPantalla } from "../pantallas/Plazos";
 import { TemaLocal, useTema, useTemaPantalla } from "../tema/apariencia";
-import { CROMO, MUELLE, SOMBRA, T } from "../tema/tokens";
+import { CROMO, MUELLE, T } from "../tema/tokens";
 import { Cristal, F, Pulsable } from "../ui/base";
 import { Fondo } from "../ui/fondo";
 import { arrastreCajon, cajonQuedaAbierto } from "../ui/geometria";
@@ -79,10 +80,18 @@ function ItemCajon({
   );
 }
 
-function Cajon() {
+/**
+ * El cristal de los botones del cajón: solo con el cajón a la vista. Cerrado, una vista con la
+ * misma forma (está a opacidad 0), así abrirlo solo monta estos tres cristales.
+ */
+function Vidrio({ vivo, radio, style, children }: { vivo: boolean; radio: number; style?: StyleProp<ViewStyle>; children: ReactNode }) {
+  if (vivo) return <Cristal radio={radio} style={style}>{children}</Cristal>;
+  return <View style={[{ borderRadius: radio }, style]}>{children}</View>;
+}
+
+function Cajon({ vivo, empujar }: { vivo: boolean; empujar: (r: "Configuracion") => void }) {
   const t = useTema();
   const ins = useSafeAreaInsets();
-  const nav = useNav();
   const { pestana } = usePestana();
   const { setPestana, setCajon } = useAccionesPestana();
   const { demo } = useModo();
@@ -93,11 +102,6 @@ function Cajon() {
   const ir = (p: Pestana) => {
     setPestana(p);
     setCajon(false);
-  };
-  /* primero se cierra el cajón y después se empuja la pantalla: nunca las dos animaciones a la vez */
-  const empujar = (r: "Configuracion") => {
-    setCajon(false);
-    setTimeout(() => nav.navigate(r), T.navegar);
   };
   const sec = (s: string) => <Text style={[F.nota, { fontWeight: "500", color: t.t2, marginTop: 10, marginBottom: 2, marginHorizontal: 8 }]}>{s}</Text>;
   const hr = <View style={{ height: StyleSheet.hairlineWidth * 2, backgroundColor: t.sep, marginVertical: 8, marginHorizontal: 8, width: 262 }} />;
@@ -134,13 +138,13 @@ function Cajon() {
           onPress={() => empujar("Configuracion")}
           style={{ width: 46, height: 46 }}
         >
-          <Cristal radio={23} style={{ width: 46, height: 46, alignItems: "center", justifyContent: "center" }}>
+          <Vidrio vivo={vivo} radio={23} style={{ width: 46, height: 46, alignItems: "center", justifyContent: "center" }}>
             <Icono n="gear" size={22} color={t.t1} />
-          </Cristal>
+          </Vidrio>
           {porArreglar ? <View style={{ position: "absolute", top: 2, right: 2, width: 10, height: 10, borderRadius: 5, backgroundColor: t.warn, borderWidth: 1.5, borderColor: t.bg }} /> : null}
         </Pulsable>
         {cap.buscar ? (
-        <Cristal radio={23} style={{ flex: 1 }}>
+        <Vidrio vivo={vivo} radio={23} style={{ flex: 1 }}>
           <View style={{ height: 46, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14 }}>
             <Icono n="search" size={18} color={t.t2} />
             <TextInput
@@ -150,13 +154,13 @@ function Cajon() {
               style={{ flex: 1, fontSize: 17, color: t.t1, padding: 0 }}
             />
           </View>
-        </Cristal>
+        </Vidrio>
         ) : null}
         {cap.chatNuevo ? (
         <Pulsable label="Chat nuevo" radio={23} onPress={() => ir("chat")} style={{ width: 46, height: 46 }}>
-          <Cristal radio={23} style={{ width: 46, height: 46, alignItems: "center", justifyContent: "center" }}>
+          <Vidrio vivo={vivo} radio={23} style={{ width: 46, height: 46, alignItems: "center", justifyContent: "center" }}>
             <Icono n="edit" size={22} color={t.t1} />
-          </Cristal>
+          </Vidrio>
         </Pulsable>
         ) : null}
       </View>
@@ -165,46 +169,90 @@ function Cajon() {
 }
 
 /** La cabecera única de las pestañas: solo ella se repinta con el estado del chat. */
-function CabeceraPrincipal({ velo }: { velo: "chat" | "lista" }) {
+function CabeceraPrincipal({ velo, pausada }: { velo: "chat" | "lista"; pausada: boolean }) {
   const { estado, conexion } = useEstadoChatCabecera();
-  return <Cabecera estado={estado} conexion={conexion} velo={velo} />;
+  return <Cabecera estado={estado} conexion={conexion} velo={velo} pausada={pausada} />;
 }
 
-/** Una pestaña. memo: repintar `Principal` (cajón, punto de la Bandeja) no repinta su contenido. */
+type ProxyReanimated = { setShouldAnimateExitingForTag?: (tag: number, animar: boolean) => void };
+
+/**
+ * Una pestaña. memo: repintar `Principal` (cajón, punto de la Bandeja) no repinta su contenido.
+ * Las que no se ven se congelan (`react-freeze`): siguen montadas (conservan el scroll) pero no se
+ * repintan. Se congelan un cuadro después de dejar de ser la activa, para que vean `activa=false`
+ * (el chat deja de marcar como leído). Al volver se descongelan en el mismo render.
+ */
 const ContenidoPestana = memo(function ContenidoPestana({ ps, activa }: { ps: Pestana; activa: boolean }) {
+  const [congelada, setCongelada] = useState(false);
+  /*
+   * Con `display: none`, Fabric quita las vistas de la pantalla y Reanimated lo toma por un borrado:
+   * reproducía los `exiting` (el FadeOut de las tarjetas de la Bandeja) encima de la pestaña nueva
+   * durante ~170 ms. Antes del commit que la oculta, se le dice que esta pestaña no anima su salida.
+   * (Es lo mismo que hace `LayoutAnimationConfig skipExiting` al desmontarse.)
+   */
+  const tag = useRef<number | null>(null);
+  if (tag.current != null) {
+    const proxy = (globalThis as { __reanimatedModuleProxy?: ProxyReanimated }).__reanimatedModuleProxy;
+    proxy?.setShouldAnimateExitingForTag?.(tag.current, activa);
+  }
+  useEffect(() => {
+    if (activa) {
+      setCongelada(false);
+      return;
+    }
+    const id = requestAnimationFrame(() => setCongelada(true));
+    return () => cancelAnimationFrame(id);
+  }, [activa]);
   return (
-    <View style={[StyleSheet.absoluteFill, { display: activa ? "flex" : "none" }]}>
-      {ps === "chat" ? <ChatPantalla activa={activa} /> : null}
-      {ps === "bandeja" ? <BandejaPantalla /> : null}
-      {ps === "plazos" ? <PlazosPantalla /> : null}
-      {ps === "ideas" ? <IdeasPantalla /> : null}
-      {ps === "espacios" ? <EspaciosPantalla /> : null}
+    <View
+      ref={(v) => {
+        tag.current = (v as unknown as { __nativeTag?: number } | null)?.__nativeTag ?? tag.current;
+      }}
+      collapsable={false}
+      pointerEvents={activa ? "auto" : "none"}
+      accessibilityElementsHidden={!activa}
+      importantForAccessibility={activa ? "auto" : "no-hide-descendants"}
+      style={[StyleSheet.absoluteFill, { display: activa ? "flex" : "none" }]}
+    >
+      <Freeze freeze={!activa && congelada}>
+        {ps === "chat" ? <ChatPantalla activa={activa} /> : null}
+        {ps === "bandeja" ? <BandejaPantalla /> : null}
+        {ps === "plazos" ? <PlazosPantalla /> : null}
+        {ps === "ideas" ? <IdeasPantalla /> : null}
+        {ps === "espacios" ? <EspaciosPantalla /> : null}
+      </Freeze>
     </View>
   );
 });
 
-/** Pestañas + cajón lateral que desplaza la pantalla (X-10). */
 /**
- * En real, el quiz sale una vez tras emparejar: si este iPhone no lo ha hecho y el ordenador
- * conoce `/api/onboarding` y no lo da por hecho (`ensenarQuiz`). Con un ordenador viejo, nunca.
+ * En real, el onboarding sale mientras el servidor no lo dé por hecho, también si se cerró la app a
+ * medias. Con un servidor de antes, nunca (`ensenarOnboarding`). Si no contesta, se le vuelve a
+ * preguntar al reconectar. Recién emparejado ya viene abierto desde `App`.
  */
 function useAbrirOnboarding(demo: boolean) {
   const nav = useNav();
   const cliente = useClienteReal();
+  const { conectado } = useInstancia();
+  const preguntado = useRef<Cliente | null>(null);
   useEffect(() => {
-    if (demo || !cliente) return;
+    if (demo || !cliente || preguntado.current === cliente) return;
     let vivo = true;
-    void (async () => {
-      const marca = (await AsyncStorage.getItem(CLAVE_ONBOARDING).catch(() => null)) === "1";
-      const servidor = marca ? ("sin" as const) : await cliente.onboarding().then((r) => ({ hecho: r.hecho === true }), () => "sin" as const);
-      if (vivo && ensenarQuiz({ marcaLocal: marca, servidor })) nav.navigate("Onboarding");
-    })();
+    cliente
+      .onboarding()
+      .then((r) => {
+        if (!vivo) return;
+        preguntado.current = cliente;
+        if (ensenarOnboarding(leerOnboarding(r))) nav.navigate("Onboarding");
+      })
+      .catch(() => {});
     return () => {
       vivo = false;
     };
-  }, [demo, cliente, nav]);
+  }, [demo, cliente, conectado, nav]);
 }
 
+/** Pestañas + cajón lateral que desplaza la pantalla (X-10). */
 export function Principal() {
   useTelefono();
   const t = useTema();
@@ -225,17 +273,96 @@ export function Principal() {
   const visitadas = useRef(new Set<Pestana>());
   visitadas.current.add(pestana);
   const teclado = useTecladoVisible();
+  const enfocada = useIsFocused();
+  const nav = useNav();
   const p = useSharedValue(0);
   const arrastre = useSharedValue(0);
+  /*
+   * Los cristales del cajón solo están montados mientras se ve: abierto, abriéndose con el dedo o
+   * cerrándose. El resto del cajón se queda montado, así abrirlo no monta una pantalla entera.
+   */
+  const [cajonMontado, setCajonMontado] = useState(false);
+  const desmontarCajon = useCallback(() => setCajonMontado(false), []);
+  const montarCajon = useCallback(() => setCajonMontado(true), []);
+  /* si lo ha movido el dedo, el muelle del gesto ya va hacia donde toca: el efecto no lo pisa */
+  const porGesto = useRef(false);
+  const cambiarPorGesto = useCallback(
+    (abrir: boolean) => {
+      porGesto.current = true;
+      setCajon(abrir);
+    },
+    [setCajon],
+  );
 
+  /*
+   * Desde el cajón se empuja la pantalla con el cajón abierto: la nueva entra por encima y, cuando ya
+   * lo tapa todo (`transitionEnd`), el cajón se cierra de golpe debajo. Así no se ve el chat entre
+   * el cajón que se va y la pantalla que entra, y al tocar no hay más trabajo que la navegación.
+   */
+  const cerrarDeGolpe = useRef(false);
+  const esperaTapado = useRef(false);
+  const empujar = useCallback(
+    (r: "Configuracion") => {
+      esperaTapado.current = true;
+      nav.navigate(r);
+    },
+    [nav],
+  );
   useEffect(() => {
-    p.value = withTiming(cajon ? 1 : 0, { duration: T.navegar, easing: NAV });
-  }, [cajon, p]);
+    type Evento = { data?: { closing?: boolean } };
+    const escuchar = nav.addListener as unknown as (ev: "transitionEnd" | "focus", f: (e: Evento) => void) => () => void;
+    const tapada = escuchar("transitionEnd", (e) => {
+      if (!e.data?.closing || !esperaTapado.current) return;
+      esperaTapado.current = false;
+      cerrarDeGolpe.current = true;
+      setCajon(false);
+    });
+    // si se vuelve antes de que acabe la transición, el cajón se cierra como siempre
+    const vuelta = escuchar("focus", () => {
+      if (!esperaTapado.current) return;
+      esperaTapado.current = false;
+      setCajon(false);
+    });
+    return () => {
+      tapada();
+      vuelta();
+    };
+  }, [nav, setCajon]);
+
+  /*
+   * La animación arranca en el hilo de UI en el cuadro siguiente al commit: si empezara antes, el
+   * montaje de los cristales se comería su recorrido y el cajón aparecería de golpe.
+   */
+  useLayoutEffect(() => {
+    if (cajon) setCajonMontado(true);
+    if (porGesto.current) {
+      porGesto.current = false;
+      return;
+    }
+    if (cerrarDeGolpe.current) {
+      cerrarDeGolpe.current = false;
+      cancelAnimation(p);
+      p.value = 0;
+      setCajonMontado(false);
+      return;
+    }
+    scheduleOnUI((abrir: boolean) => {
+      "worklet";
+      requestAnimationFrame(() => {
+        p.value = withTiming(abrir ? 1 : 0, { duration: T.navegar, easing: NAV }, (fin) => {
+          if (fin && !abrir) scheduleOnRN(desmontarCajon);
+        });
+      });
+    }, cajon);
+  }, [cajon, p, desmontarCajon]);
 
   /* los gestos del cajón corren en el hilo de UI (worklets); a React solo llega el abrir/cerrar */
   const borde = usePanGesture({
     activeOffsetX: 12,
     failOffsetY: [-12, 12],
+    onActivate: () => {
+      scheduleOnRN(montarCajon);
+    },
     onUpdate: (e) => {
       arrastre.value = arrastreCajon(e.translationX, DESPLAZA, false);
     },
@@ -244,8 +371,10 @@ export function Principal() {
       p.value = arrastre.value;
       arrastre.value = 0;
       // sigue la velocidad del dedo: sin frenazo al soltar
-      p.value = withSpring(abrir ? 1 : 0, { ...MUELLE.suave, velocity: e.velocityX / DESPLAZA });
-      if (abrir) scheduleOnRN(setCajon, true);
+      p.value = withSpring(abrir ? 1 : 0, { ...MUELLE.suave, velocity: e.velocityX / DESPLAZA }, (fin) => {
+        if (fin && !abrir) scheduleOnRN(desmontarCajon);
+      });
+      if (abrir) scheduleOnRN(cambiarPorGesto, true);
     },
   });
   const cerrar = usePanGesture({
@@ -257,15 +386,21 @@ export function Principal() {
       const abierto = cajonQuedaAbierto(arrastre.value, e.velocityX, true);
       p.value = 1 + arrastre.value;
       arrastre.value = 0;
-      p.value = withSpring(abierto ? 1 : 0, { ...MUELLE.suave, velocity: e.velocityX / DESPLAZA });
-      if (!abierto) scheduleOnRN(setCajon, false);
+      p.value = withSpring(abierto ? 1 : 0, { ...MUELLE.suave, velocity: e.velocityX / DESPLAZA }, (fin) => {
+        if (fin && !abierto) scheduleOnRN(desmontarCajon);
+      });
+      if (!abierto) scheduleOnRN(cambiarPorGesto, false);
     },
   });
 
+  /*
+   * Solo transform: el radio no se anima (fijo mientras el cajón asoma; las esquinas de la
+   * pantalla ya son redondas, no se nota que aparece de golpe) y sin sombra a pantalla completa.
+   */
   const principal = useAnimatedStyle(() => {
     const v = Math.max(0, Math.min(1, p.value + arrastre.value));
     return {
-      borderRadius: 46 * v,
+      borderRadius: v > 0.001 ? 46 : 0,
       transform: [{ translateX: DESPLAZA * v }, { scale: 1 - 0.1 * v }],
     };
   });
@@ -278,13 +413,18 @@ export function Principal() {
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <Animated.View style={[StyleSheet.absoluteFill, cajonSt]} pointerEvents={cajon ? "auto" : "none"}>
-        <Cajon />
+      <Animated.View
+        style={[StyleSheet.absoluteFill, cajonSt]}
+        pointerEvents={cajon ? "auto" : "none"}
+        accessibilityElementsHidden={!cajon}
+        importantForAccessibility={cajon ? "auto" : "no-hide-descendants"}
+      >
+        <Cajon vivo={cajonMontado || cajon} empujar={empujar} />
       </Animated.View>
       <Animated.View
         accessibilityElementsHidden={cajon}
         importantForAccessibility={cajon ? "no-hide-descendants" : "auto"}
-        style={[StyleSheet.absoluteFill, { backgroundColor: t.bg, overflow: "hidden", transformOrigin: "left center" }, cajon ? SOMBRA.e3 : null, principal]}
+        style={[StyleSheet.absoluteFill, { backgroundColor: t.bg, overflow: "hidden", transformOrigin: "left center" }, principal]}
       >
         <Fondo cabecera={ins.top + CROMO.cabecera + 60} />
         {PESTANAS.filter((ps) => visibles.includes(ps) && visitadas.current.has(ps)).map((ps) => (
@@ -292,8 +432,16 @@ export function Principal() {
         ))}
         {/* Bandeja y Espacios van en gris en claro: la cabecera y la barra, con su fondo */}
         <TemaLocal tema={pestana === "bandeja" ? temaBandeja : pestana === "espacios" ? temaEspacios : t}>
-          <CabeceraPrincipal velo={pestana === "chat" ? "chat" : "lista"} />
-          {teclado ? null : <Pestanas puntoBandeja={punto} visibles={visibles} />}
+          <CabeceraPrincipal velo={pestana === "chat" ? "chat" : "lista"} pausada={cajon || !enfocada} />
+          {/* con el teclado se esconde sin desmontarse (su cristal no se vuelve a crear al cerrarlo) */}
+          <View
+            pointerEvents={teclado ? "none" : "box-none"}
+            accessibilityElementsHidden={teclado}
+            importantForAccessibility={teclado ? "no-hide-descendants" : "auto"}
+            style={[StyleSheet.absoluteFill, { zIndex: 25, opacity: teclado ? 0 : 1, transform: [{ translateY: teclado ? 24 : 0 }] }]}
+          >
+            <Pestanas puntoBandeja={punto} visibles={visibles} />
+          </View>
           <AvisosSecre />
         </TemaLocal>
         {!cajon ? (

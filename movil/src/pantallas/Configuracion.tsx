@@ -7,6 +7,7 @@ import { ActionSheetIOS, ActivityIndicator, Alert, Text, View } from "react-nati
 import type { DispositivoEmparejado, MaquinaApi } from "../api/tipos";
 import { NOMBRE } from "../datos/demo";
 import { ORDENADOR_DEMO } from "../datos/navegador";
+import { VERSION_ORDENADOR_DEMO } from "../datos/versionDemo";
 import { conexionesPorArreglar } from "../estado/capacidades";
 import {
   faseTarjeta,
@@ -59,7 +60,7 @@ const MAQUINA_DEMO: MaquinaApi = {
   nombre: urlCorta(ORDENADOR_DEMO.enlace)?.split(".")[0] ?? "portatil-de-marta",
   tailscale: { conectado: true, ip: null },
   encendido_desde: haceDias(2, 8, 15),
-  version: "0.4.0",
+  version: VERSION_ORDENADOR_DEMO.actual,
   commit: null,
   dueno: DUENO_DEMO,
 };
@@ -150,7 +151,8 @@ function TarjetaOrdenadorVista({ c, demo, onPress }: { c: TarjetaOrdenador; demo
             </Text>
           </View>
           {c.encendido ? (
-            <Text style={[F.nota, { color: t.t2 }]} numberOfLines={1}>
+            /* la fecha va entera («el sábado 19 de diciembre»): si no cabe, salta de línea */
+            <Text style={[F.nota, { color: t.t2 }]} numberOfLines={2}>
               {c.encendido}
             </Text>
           ) : null}
@@ -428,7 +430,7 @@ function ConfiguracionContenido() {
       <Titulo>Configuración</Titulo>
       <TarjetaOrdenadorVista c={tarjeta} demo={demo} onPress={() => setFicha(true)} />
       {/* §5: lo de dentro, solo si el ordenador contesta (si no, ya lo dice la tarjeta) */}
-      {demo || fase === "conectado" ? <EstadoOrdenadorVista e={estadoOrdenador} ahora={ahora} /> : null}
+      {demo || fase === "conectado" ? <EstadoOrdenadorVista e={estadoOrdenador} ahora={ahora} porArreglar={demo ? 1 : conexionesPorArreglar(conexiones)} /> : null}
       <FichaOrdenador c={ficha ? tarjeta : null} demo={demo} alCerrar={() => setFicha(false)} />
       {!demo && sesion ? <SeguridadAprobaciones /> : null}
       {secciones.map((s) => (

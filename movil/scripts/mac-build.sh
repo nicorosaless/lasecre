@@ -40,7 +40,9 @@ case "$modo" in
   dispositivo) build="${2:-}"; salida="${3:-}"
     [[ "$build" =~ ^[0-9]{12}$ ]] || { echo "mac-build: dispositivo necesita <build> AAAAMMDDhhmm" >&2; exit 2; }
     [ -n "$salida" ] || { echo "mac-build: dispositivo necesita <dir>" >&2; exit 2; } ;;
-  simulador) build=""; salida="${2:-}"
+  # un solo número de build para toda la compilación: si no, app.config.ts lo saca de la hora en
+  # cada evaluación (prebuild y bundle) y «Acerca de» no coincide con el Info.plist
+  simulador) build="${NARU_BUILD:-$(date -u +%Y%m%d%H%M)}"; salida="${2:-}"
     [ -n "$salida" ] || { echo "mac-build: simulador necesita <dir>" >&2; exit 2; } ;;
   limpiar) "${SSH[@]}" "rm -rf ~/$D" && echo "mac-build · ~/$D borrado en $MAC"; exit $? ;;
   *) echo "uso: mac-build.sh dispositivo <build> <dir> | simulador <dir> | limpiar" >&2; exit 2 ;;

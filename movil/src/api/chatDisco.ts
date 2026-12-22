@@ -77,7 +77,12 @@ export function deserializar(texto: string | null, url: string): EstadoChat | nu
   return { items, vistos, ultimoSeq: g.ultimoSeq, primerSeq, turno: null, huerfanos: {}, contador: orden };
 }
 
-/** Al llegar el historial: si la caja va por detrás de lo guardado, su diario empezó de cero. */
-export function reconciliar(ultimoGuardado: number, ultimoHistorial: number): "fusionar" | "descartar" {
-  return ultimoHistorial < ultimoGuardado ? "descartar" : "fusionar";
+/**
+ * Al llegar el historial (la última página): si la caja va por detrás de lo guardado, su diario
+ * empezó de cero; si su primer `seq` queda más allá de lo guardado, falta un trozo en medio que
+ * nadie volvería a pedir. En los dos casos se tira lo guardado y manda el historial.
+ */
+export function reconciliar(ultimoGuardado: number, ultimoHistorial: number, primeroHistorial: number | null = null): "fusionar" | "descartar" {
+  if (ultimoHistorial < ultimoGuardado) return "descartar";
+  return primeroHistorial !== null && primeroHistorial > ultimoGuardado + 1 ? "descartar" : "fusionar";
 }

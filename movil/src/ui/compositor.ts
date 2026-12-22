@@ -28,3 +28,20 @@ export const CAMPO = {
 export function lineasCampo(alto: number): number {
   return Math.max(1, Math.min(LINEAS_MAX, Math.round((alto - 2 * RELLENO) / LINEA)));
 }
+
+export type BotonCompositor = "parar" | "pararTarea" | "enviar" | "dictar" | "hueco";
+
+/**
+ * Los botones a la derecha del campo, en orden. Mientras la secre contesta se puede escribir
+ * y mandar otro mensaje (la caja lo deja en cola y lo contesta después): con algo que mandar,
+ * Enviar se ve y Parar se queda al lado.
+ */
+export function botonesCompositor(o: { ocupado: boolean; hay: boolean; dictar: boolean; pararTarea?: boolean }): BotonCompositor[] {
+  const fuera: BotonCompositor[] = [];
+  if (o.ocupado) fuera.push("parar");
+  else if (o.pararTarea) fuera.push("pararTarea");
+  if (o.hay) fuera.push("enviar");
+  else if (o.dictar) fuera.push("dictar");
+  else if (!o.ocupado) fuera.push("hueco");
+  return fuera;
+}

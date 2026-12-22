@@ -8,7 +8,16 @@
     PUT  /api/onboarding/modelo                  → cambia modelo y/o clave (`setup.modelo`)
     POST /api/onboarding/modelo/lista            → los modelos del proveedor con esa clave
 
-La lógica está en `lasecre.onboarding`.
+Y las del onboarding v2 (`docs/lasecre/onboarding-v2.md`, `lasecre.onboarding_v2`): `GET` trae
+además `v`, `cerebro`, `herramientas`…, y `POST fin` exige tener algo conectado.
+
+    POST /api/onboarding/cerebro                      → con qué piensa
+    PUT  /api/onboarding/composio                     → la clave de Composio de la persona
+    POST /api/onboarding/herramientas/<id>/conectar   → {ok, tipo, url…}
+    POST /api/onboarding/herramientas/<id>/vuelta     → la URL con la que vuelve el navegador
+    POST /api/onboarding/herramientas/<id>/token      → la clave, a mano
+
+La lógica está en `lasecre.onboarding` y `lasecre.onboarding_v2`.
 """
 
 from __future__ import annotations
@@ -25,6 +34,7 @@ _CONECTAR = re.compile(r"^/api/onboarding/nodos/([^/]{1,120})/conectar$")
 # El mismo id de nodo que acepta la app (`movil/src/estado/onboarding.ts`), ya sin escapar.
 _ID_NODO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,40}$")
 MODELO = RAIZ + "/modelo"
+_HERRAMIENTA = re.compile(r"^/api/onboarding/herramientas/([a-z0-9_-]{1,40})/(conectar|vuelta|token)$")
 
 
 def es_suya(ruta: str) -> bool:
@@ -73,20 +83,62 @@ def _modelo(metodo: str, ruta: str, datos, entorno_de: Callable) -> tuple[int, d
     return (200 if r["ok"] else 400), r
 
 
+def _volver(datos) -> str | None:
+    """`volver` validado. La app registra `secre://` (movil/app.config.ts); el contrato de antes
+    escribía `lasecre://onboarding` y se traduce para que Google pueda volver a la app."""
+    from lasecre import conectar as con
+
+    crudo = datos.get("volver") if isinstance(datos, dict) else None
+    if isinstance(crudo, str) and crudo.startswith("lasecre://"):
+        crudo = "secre://" + crudo[len("lasecre://"):]
+    try:
+        return con.volver_valido(crudo)
+    except ValueError:
+        raise ob.Invalido("«volver» no es un enlace de la app") from None
+
+
+def _v2(metodo: str, ruta: str, datos, ent, sondas: ob.Sondas) -> tuple[int, dict] | None:
+    """Las rutas nuevas; None si no es una de ellas."""
+    from lasecre import onboarding_v2 as v2
+
+    h = _HERRAMIENTA.match(ruta)
+    if h is None and ruta not in (RAIZ + "/cerebro", RAIZ + "/composio"):
+        return None
+    if metodo != ("PUT" if ruta == RAIZ + "/composio" else "POST"):
+        return 405, {"ok": False, "error": "método no permitido"}
+    if ruta == RAIZ + "/cerebro":
+        return 200, v2.cerebro(ent, datos)
+    if ruta == RAIZ + "/composio":
+        return 200, v2.poner_composio(ent, datos)
+    id_, accion = h.groups()
+    if accion == "conectar":
+        try:
+            return 200, v2.conectar(ent, sondas, id_, _volver(datos))
+        except v2.Falta as exc:
+            return 409, {"ok": False, "falta": exc.que, "url": exc.url, "error": str(exc)}
+    return 200, (v2.vuelta if accion == "vuelta" else v2.token)(ent, sondas, id_, datos)
+
+
 def manejar(metodo: str, ruta: str, datos, raiz: Path, sondas_de: Callable[[], ob.Sondas],
             entorno_de: Callable | None = None) -> tuple[int, dict]:
     ruta = ruta.rstrip("/")
+    if entorno_de is None:
+        from lasecre import setup
+
+        entorno_de = setup.Entorno.desde_os
     try:
         if ruta == MODELO or ruta == MODELO + "/lista":
-            if entorno_de is None:
-                from lasecre import setup
-
-                entorno_de = setup.Entorno.desde_os
             return _modelo(metodo, ruta, datos, entorno_de)
+        nueva = _v2(metodo, ruta, datos, entorno_de(), sondas_de()) if ruta != RAIZ else None
+        if nueva is not None:
+            return nueva
         if ruta == RAIZ:
             if metodo != "GET":
                 return 405, {"ok": False, "error": "método no permitido"}
-            return 200, ob.estado(raiz, sondas_de())
+            from lasecre import onboarding_v2 as v2
+
+            sondas = sondas_de()
+            return 200, {**ob.estado(raiz, sondas), **v2.estado(entorno_de(), sondas)}
         if ruta == RAIZ + "/perfil":
             if metodo != "PUT":
                 return 405, {"ok": False, "error": "método no permitido"}
@@ -94,24 +146,14 @@ def manejar(metodo: str, ruta: str, datos, raiz: Path, sondas_de: Callable[[], o
         if ruta == RAIZ + "/fin":
             if metodo != "POST":
                 return 405, {"ok": False, "error": "método no permitido"}
-            return 200, ob.fin(raiz)
+            from lasecre import onboarding_v2 as v2
+
+            return 200, v2.fin(entorno_de(), sondas_de())
         m = _CONECTAR.match(ruta)
         if m:
             if metodo != "POST":
                 return 405, {"ok": False, "error": "método no permitido"}
-            volver = None
-            if isinstance(datos, dict) and datos.get("volver") is not None:
-                from lasecre import conectar as con
-
-                crudo = datos.get("volver")
-                # La app registra el esquema `secre://` (movil/app.config.ts); el contrato escribe
-                # `lasecre://onboarding`. Se traduce para que Google pueda volver a la app.
-                if isinstance(crudo, str) and crudo.startswith("lasecre://"):
-                    crudo = "secre://" + crudo[len("lasecre://"):]
-                try:
-                    volver = con.volver_valido(crudo)
-                except ValueError:
-                    return 400, {"ok": False, "error": "«volver» no es un enlace de la app"}
+            volver = _volver(datos)
             id_ = unquote(m.group(1))
             if not _ID_NODO.match(id_):
                 return 400, {"ok": False, "error": "id de nodo no válido"}

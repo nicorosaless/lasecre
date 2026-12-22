@@ -9,6 +9,8 @@ import pytest
 
 from lasecre import onboarding as ob
 from tests.test_enlace_chat import SIN_AUTH, caja, pedir  # noqa: F401 — fixture
+from tests.test_onboarding_v2 import con_cerebro
+from tests.test_setup import ent  # noqa: F401 — fixture
 
 
 class Maquina:
@@ -178,8 +180,10 @@ def test_vigilante_enciende_en_directo(tmp_path, maq):
 
 
 @pytest.fixture
-def con_sondas(caja, maq, monkeypatch):
+def con_sondas(caja, maq, ent, tmp_path, monkeypatch):  # noqa: F811
+    ent.raiz = tmp_path                              # la misma que sirve el enlace
     monkeypatch.setattr(caja.puente, "sondas_onboarding", staticmethod(maq.sondas))
+    monkeypatch.setattr(caja.puente, "entorno_onboarding", staticmethod(lambda: ent))
     return caja
 
 
@@ -196,7 +200,7 @@ def test_sin_las_dos_llaves_es_403(con_sondas, maq, metodo, ruta, cuerpo, cabece
     assert maq.pedidas == []
 
 
-def test_recorrido_por_http(con_sondas, maq, tmp_path):
+def test_recorrido_por_http(con_sondas, maq, ent, tmp_path):  # noqa: F811
     c = con_sondas
     codigo, datos, _ = pedir(c, "GET", "/api/onboarding")
     assert codigo == 200 and datos["hecho"] is False and len(datos["nodos"]) == 5
@@ -212,6 +216,10 @@ def test_recorrido_por_http(con_sondas, maq, tmp_path):
     codigo, datos, _ = pedir(c, "GET", "/api/onboarding")
     nodos = _por_id(datos["nodos"])
     assert nodos["correo"]["estado"] == "conectando" and "campus" in nodos and "github" in nodos
+    assert datos["v"] == 2 and datos["paso"] == "cerebro"
+    codigo, datos, _ = pedir(c, "POST", "/api/onboarding/fin", {})
+    assert codigo == 409 and pedir(c, "GET", "/api/onboarding")[1]["hecho"] is False
+    con_cerebro(ent, {"gmail"})
     assert pedir(c, "POST", "/api/onboarding/fin", {})[1] == {"ok": True}
     assert pedir(c, "GET", "/api/onboarding")[1]["hecho"] is True
     assert pedir(c, "DELETE", "/api/onboarding")[0] == 405

@@ -119,3 +119,13 @@ test("disco: los adjuntos se guardan, pero nunca una imagen pegada en base64", (
   assert.ok(m?.clase === "mensaje");
   assert.deepEqual(m.adjuntos?.map((a) => [a.id, a.uri]), [["A", "file:///f.jpg"], ["B", undefined]]);
 });
+
+test("reconciliar: si entre lo guardado y el historial falta un trozo, se descarta lo guardado (no hay huecos para siempre)", () => {
+  // guardado hasta 100; el historial trae 151..200: faltarían 101..150
+  assert.equal(reconciliar(100, 200, 151), "descartar");
+  // trae justo lo siguiente o se solapa: se funde
+  assert.equal(reconciliar(100, 200, 101), "fusionar");
+  assert.equal(reconciliar(100, 200, 90), "fusionar");
+  // nada nuevo
+  assert.equal(reconciliar(100, 100, null), "fusionar");
+});

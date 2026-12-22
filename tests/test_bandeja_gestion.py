@@ -336,3 +336,14 @@ def test_un_fichero_roto_no_tumba_los_plazos(raiz):
     (raiz / plazos_app.FICHERO_MANUALES).write_text("no es json")
     (raiz / plazos_app.FICHERO_OCULTOS).write_text(json.dumps({"ocultos": 3}))
     assert plazos_app.plazos(raiz, AHORA)["plazos"] == []
+
+
+def test_un_plazo_de_dentro_de_un_ano_lleva_el_ano():
+    """«Vence el miércoles 15 de diciembre», dicho el 22, parecía vencido: era de 2027."""
+    from datetime import datetime, timezone
+
+    from lasecre.bandeja_avisos import fecha_entera
+
+    hoy = datetime(2026, 12, 22, 12, tzinfo=timezone.utc)
+    assert fecha_entera(datetime(2027, 12, 15, 12, tzinfo=timezone.utc), hoy) == "el miércoles 15 de diciembre de 2027"
+    assert fecha_entera(datetime(2027, 1, 8, 12, tzinfo=timezone.utc), hoy) == "el viernes 8 de enero"

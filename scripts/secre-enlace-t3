@@ -158,10 +158,10 @@ El navegador de la secre (`lasecre.tareas_navegador`, contrato-navegador
 Y por dentro, solo para el gateway de Hermes (el plugin, `CanalApp`):
 
 - `POST /interno/chat/evento`: `{tipo, datos}` con `tipo` en `delta`,
-  `secreto`, `estado`, `final`, `tarjeta`, `tarea`, `paso` o `fotograma`,
+  `secreto`, `estado`, `final`, `tarjeta`, `sistema`, `tarea`, `paso` o `fotograma`,
   al bus en memoria del chat. El `fotograma` trae su JPEG en base64 (hasta
   `TOPE_INTERNO`): se queda en memoria y al bus va sin él, con su `url`.
-  `final` y `tarjeta` ya están en `chat.sqlite3` (los guarda el gateway) y
+  `final`, `tarjeta` y `sistema` ya están en `chat.sqlite3` (los guarda el gateway) y
   traen su `seq`; `delta`, `estado` y `secreto` no se guardan nunca (el
   `token` de una cajita solo viaja así). Contesta `{ok, conectados}`, los
   clientes SSE que hay ahora. Solo una petición local directa (sin
@@ -292,7 +292,8 @@ LATIDO_S = 10.0
 SONDEO_S = 1.0
 # Lo que el gateway empuja al chat de la app (`POST /interno/chat/evento`).
 INTERNO_CHAT = "/interno/chat/evento"
-TIPOS_INTERNOS = ("delta", "secreto", "estado", "final", "tarjeta", "tarea", "paso", "fotograma")
+TIPOS_INTERNOS = ("delta", "secreto", "estado", "final", "tarjeta", "sistema", "tarea", "paso",
+                  "fotograma")
 # Un fotograma (JPEG reducido en base64) no cabe en el tope del chat.
 TOPE_INTERNO = 768 * 1024
 # El navegador de la secre en la app (contrato-navegador §4).
@@ -616,10 +617,40 @@ def _uid_chat(datos: dict) -> str:
 
 
 _ENTREGA_CHAT = threading.Lock()
+SIN_PLUGIN_CHAT = ("No puedo contestarte ahora: tu ordenador ha arrancado el gateway sin el plugin "
+                   "de la secre. Tu mensaje está guardado y lo leo en cuanto vuelva.")
+
+
+def _pid_gateway() -> int | None:
+    """El `MainPID` del gateway (`SECRE_UNIDAD_GATEWAY` cambia la unidad), o None."""
+    from lasecre import unidades
+
+    try:
+        estado = unidades.gestor_desde_os().estado(
+            os.environ.get("SECRE_UNIDAD_GATEWAY") or "lasecre-gateway.service")
+    except Exception:  # noqa: BLE001 — sin gestor, solo la frescura del latido
+        return None
+    return estado["pid"] if estado.get("activa") and estado.get("pid") else None
+
+
+def plugin_listo(raiz: Path) -> bool:
+    """False solo si se sabe que el gateway no atiende el chat: el plugin de la
+    secre no late dentro del gateway que corre (`caidas.plugin_en_gateway`;
+    Hermes acepta el webhook igual, incidente del 20-12-2026). Sin latido nunca
+    (una instancia que estrena), no se sabe: True, como antes."""
+    from lasecre import caidas
+
+    if caidas.ultimo_latido(raiz) is None:
+        return True
+    return caidas.plugin_en_gateway(raiz, _pid_gateway()) is not False
 
 
 def repartir_chat(diario, despertar=None):
-    """También tras reiniciar. No adelantar mensajes ni repetir un uid ya aceptado."""
+    """También tras reiniciar. No adelantar mensajes ni repetir un uid ya aceptado.
+    Con el gateway sin el plugin, nada: lo guardado entra cuando vuelva (el
+    barrido de `main` lo reintenta cada minuto)."""
+    if not plugin_listo(diario.raiz):
+        return
     with _ENTREGA_CHAT:
         for registro in diario.sin_entregar(datetime.now(timezone.utc)):
             if not (despertar or despertar_chat)(registro):
@@ -669,6 +700,14 @@ def chat_mensaje(datos, raiz: Path, broker, despertar=None) -> tuple[int, dict]:
     if not entregado:
         repartir_chat(diario, despertar)
         entregado = bool((diario.entrada(uid) or {}).get("entregado"))
+    if not entregado and not plugin_listo(raiz):
+        # Un evento `sistema` (la app lo pinta como línea del chat), uno por
+        # mensaje aunque la app reintente: la persona no se queda esperando.
+        antes = diario.ultimo_seq()
+        aviso = diario.registrar_salida("sistema", {"texto": SIN_PLUGIN_CHAT, "motivo": "sin_plugin"},
+                                        uid=f"sin-plugin-{uid}")
+        if aviso["seq"] > antes:
+            broker.publicar("sistema", aviso)
     return 202, {"ok": True, "seq": registro["seq"], "uid": uid,
                  "estado": "entregado" if entregado else "en_cola", "duplicado": not nuevo}
 
@@ -752,7 +791,7 @@ def _segmento_cerrado(snapshot: dict, cerrados: set, diario) -> bool:
 
 
 def evento_interno(datos, broker, fotogramas=None) -> tuple[int, dict]:
-    """Lo que empuja el gateway, al bus del chat. `final` y `tarjeta` ya están
+    """Lo que empuja el gateway, al bus del chat. `final`, `tarjeta` y `sistema` ya están
     en el diario: llevan su `seq` y el SSE los lee de allí. El JPEG de un
     `fotograma` se queda en `fotogramas` (memoria) y al bus va su `url`."""
     if not isinstance(datos, dict):
@@ -762,9 +801,9 @@ def evento_interno(datos, broker, fotogramas=None) -> tuple[int, dict]:
         raise Invalido("«tipo» no es un evento del chat")
     if not isinstance(carga, dict):
         raise Invalido("«datos» es un objeto")
-    if tipo in ("final", "tarjeta") and (isinstance(carga.get("seq"), bool)
-                                         or not isinstance(carga.get("seq"), int)):
-        raise Invalido("un final o una tarjeta llevan su «seq»")
+    if tipo in ("final", "tarjeta", "sistema") and (isinstance(carga.get("seq"), bool)
+                                                    or not isinstance(carga.get("seq"), int)):
+        raise Invalido("un final, una tarjeta o una nota del sistema llevan su «seq»")
     if tipo == "secreto" and not (isinstance(carga.get("cajita_id"), str)
                                   and isinstance(carga.get("token"), str)):
         raise Invalido("un secreto lleva «cajita_id» y «token»")
@@ -2621,6 +2660,7 @@ class Puente(BaseHTTPRequestHandler):
     # Las sondas del onboarding (`lasecre.onboarding.Sondas`) y cada cuánto se miran con un nodo
     # en «conectando»; los tests ponen las suyas.
     sondas_onboarding = None
+    entorno_onboarding = None   # () -> setup.Entorno; None: el de esta máquina
     cada_onboarding_s = 3.0
 
     def _sondas_onboarding(self):
@@ -2644,7 +2684,8 @@ class Puente(BaseHTTPRequestHandler):
             if datos is _SIN_CUERPO:
                 return True
         try:
-            self._json(*onboarding_api.manejar(self.command, ruta, datos, self._raiz(), self._sondas_onboarding))
+            self._json(*onboarding_api.manejar(self.command, ruta, datos, self._raiz(), self._sondas_onboarding,
+                                              self.entorno_onboarding))
         except Exception as fallo:  # noqa: BLE001 — ni cuerpos ni valores al log
             print(f"api: onboarding falló: {type(fallo).__name__}", file=sys.stderr)
             self._json(500, {"ok": False, "error": "no he podido hacerlo"})

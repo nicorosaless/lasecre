@@ -394,3 +394,33 @@ test("fondo cierra incluso un SSE colgado y vuelve desde el cursor", async () =>
     assert.deepEqual(urls, Array(2).fill("https://caja/api/chat/eventos?desde=17"));
   } finally { parar.abort(); }
 });
+
+test("escucharChat: un 403 con el token aún válido no deja el SSE muerto: avisa y reintenta con backoff", async () => {
+  const esperas: number[] = [];
+  const estados: number[] = [];
+  const parar = new AbortController();
+  let n = 0;
+  const eventos: string[] = [];
+  await escucharChat({
+    url: "https://caja",
+    token: "t",
+    desde: 5,
+    fetch: async () => {
+      n++;
+      if (n <= 2) return { ok: false, status: 403, body: null };
+      parar.abort();
+      return { ok: true, status: 200, body: cuerpo(['id: 6\nevent: final\ndata: {"seq":6,"tipo":"final"}\n\n']) };
+    },
+    senal: parar.signal,
+    alEvento: (e) => eventos.push(e.tipo),
+    alNoAutorizado: (s) => estados.push(s),
+    dormir: async (ms) => {
+      esperas.push(ms);
+    },
+    azar: () => 0.5,
+  });
+  assert.equal(n, 3);
+  assert.deepEqual(estados, [403, 403]);
+  assert.deepEqual(esperas, [1000, 2000]);
+  assert.deepEqual(eventos, ["final"]);
+});

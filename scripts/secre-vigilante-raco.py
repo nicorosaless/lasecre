@@ -15,7 +15,8 @@ enunciados: solo títulos, asignaturas y fechas (`lasecre_upc.vigilante_raco`).
 
 Los cambios salen por `avisos.Repartidor` (grupo `agenda`, clave
 `raco:<id>` o `atenea:<id>`) y el estado se guarda en
-`raco-entregas-estado.json` de forma atómica. Imprime el informe en JSON.
+`raco-entregas-estado.json` de forma atómica. También guarda los exámenes de la
+FIB (`lasecre_upc.examenes`) y avisa de cada uno 24 h antes. Imprime el informe en JSON.
 """
 
 from __future__ import annotations
@@ -24,7 +25,6 @@ import argparse
 import json
 import os
 import sys
-from datetime import datetime
 from pathlib import Path
 
 REPO = Path(os.environ.get("SECRETARIA_REPO") or Path(__file__).resolve().parents[1])
@@ -32,61 +32,12 @@ sys.path.insert(0, str(REPO))
 
 import lasecre  # noqa: E402,F401  (pone modulos/ en sys.path)
 from lasecre_upc import vigilante_raco as vr  # noqa: E402
+from lasecre_upc.vigilante_raco import lectores_reales, pasada  # noqa: E402,F401
 
 
 def raiz_estado() -> Path:
     return Path(os.environ.get("SECRETARIA_RAIZ_ESTADO")
                 or Path.home() / ".local/state/secretaria-upc")
-
-
-def lectores_reales(raiz: Path, ahora: datetime, fuentes=vr.FUENTES) -> dict:
-    def raco():
-        from lasecre_upc.raco.api import NOMBRE_FICHERO, AlmacenToken, ApiRaco
-
-        return vr.leer_raco(ApiRaco(AlmacenToken(raiz / NOMBRE_FICHERO)))
-
-    def atenea():
-        from lasecre_upc.atenea import ApiAtenea
-
-        return vr.leer_atenea(ApiAtenea(), ahora)
-
-    todos = {"raco": raco, "atenea": atenea}
-    return {f: todos[f] for f in fuentes}
-
-
-def pasada(raiz: Path, ahora: datetime, *, seco: bool = False, lectores: dict | None = None,
-           repartidor=None, primera_pasada: bool = False) -> dict:
-    lectores = lectores if lectores is not None else lectores_reales(raiz, ahora)
-    previo = vr.leer_estado(raiz)
-    entregas, leidas, sin_sesion, errores = [], [], {}, {}
-    for fuente, leer in lectores.items():
-        try:
-            entregas += leer()
-            leidas.append(fuente)
-        except vr.SinSesion as exc:
-            sin_sesion[fuente] = exc.motivo
-        except Exception as exc:  # noqa: BLE001 — una fuente caída no para la otra
-            errores[fuente] = f"{type(exc).__name__}: {exc}"[:200]
-    cambios, estado = vr.calcular_diff(previo, entregas, ahora, primera_pasada=primera_pasada,
-                                       fuentes=leidas)
-    sesion, estado = vr.revisar_sesion(estado, sin_sesion, ahora,
-                                       todas_ok=len(leidas) == len(lectores))
-    if sesion:
-        cambios.append(sesion)
-    informe = {"ahora": ahora.isoformat(), "leidas": leidas, "sin_sesion": sin_sesion,
-               "errores": errores, "entregas": len(estado["entregas"]),
-               "cambios": cambios, "emitidos": {}}
-    if seco:
-        informe["eventos"] = [vr.a_evento(c).como_dict() for c in cambios]
-        return informe
-    if cambios:
-        if repartidor is None:
-            from lasecre import avisos
-
-            repartidor = avisos.Repartidor(raiz)
-        informe["emitidos"] = vr.emitir_cambios(repartidor, cambios)
-    vr.guardar_estado(raiz, estado)
-    return informe
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -106,6 +57,14 @@ def main(argv: list[str] | None = None) -> int:
     ahora = vr.ahora_utc()
     informe = pasada(raiz, ahora, seco=opciones.seco, primera_pasada=opciones.primera,
                      lectores=lectores_reales(raiz, ahora, fuentes))
+    if not opciones.seco:
+        vr.leer_examenes(raiz, ahora, informe)
+        from lasecre import avisos, presentacion
+
+        # Con la proactividad encendida los avisa ya el lector.
+        if not presentacion.activa(raiz):
+            informe["examenes_avisados"] = presentacion.avisar_plazos(raiz, ahora, avisos.Repartidor(raiz).emitir,
+                                                                      solo_examenes=True)
     print(json.dumps(informe, ensure_ascii=False, indent=2 if opciones.seco else None))
     return 0
 

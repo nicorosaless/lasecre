@@ -1,8 +1,9 @@
 """Los servicios web de Atenea (Moodle) con la clave de la persona, sin navegador.
 
-La clave es la del servicio «Moodle mobile web service», reiniciada el
-2026-10-30 y guardada en la entrada `atenea-ws-token` de `pw`. Reiniciarla
-otra vez en `user/managetoken.php` invalida esta.
+La clave es la del servicio «Moodle mobile web service». La que conecta la
+persona desde el iPhone (`lasecre_upc.conectar`) está en `atenea-token.json`, en
+el estado de la instancia; sin ese fichero, la entrada `atenea-ws-token` de
+`pw`. Reiniciarla en `user/managetoken.php` invalida la guardada.
 
 Solo lectura: se admiten funciones `*_get_*` (más `core_webservice_get_site_info`
 y las `*_view_*` no, que marcan cosas como vistas). Nada de `save`, `submit`,
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import json
 import urllib.parse
+from pathlib import Path
 from typing import Callable
 
 from lasecre.util.lectura import es_funcion_de_lectura
@@ -21,6 +23,7 @@ from lasecre_upc.raco.api import ApiRacoError as _Base, Respuesta, Transporte, t
 BASE = "https://atenea.upc.edu/"
 URL_REST = BASE + "webservice/rest/server.php"
 ENTRADA_PW = "atenea-ws-token"
+NOMBRE_FICHERO = "atenea-token.json"
 
 
 
@@ -35,6 +38,19 @@ def token_de_pw() -> str:
         return CredencialesPw(ENTRADA_PW).cargar().password.revelar()
     except PwError:
         raise AteneaError("sin_credenciales", f"falta la entrada {ENTRADA_PW} en pw") from None
+
+
+def token_guardado(raiz: Path | None = None) -> str:
+    """La que conectó la persona; si no, la de `pw`."""
+    if raiz is None:
+        from lasecre.rutas import Rutas
+
+        raiz = Rutas().raiz_estado
+    try:
+        token = json.loads((Path(raiz) / NOMBRE_FICHERO).read_text(encoding="utf-8")).get("token")
+    except (OSError, ValueError, AttributeError):
+        token = None
+    return token if isinstance(token, str) and token else token_de_pw()
 
 
 def aplanar(parametros: dict, prefijo: str = "") -> list[tuple[str, str]]:
@@ -58,7 +74,7 @@ def es_lectura(funcion: str) -> bool:
 
 
 class ApiAtenea:
-    def __init__(self, token: Callable[[], str] = token_de_pw, transporte: Transporte = transporte_urllib) -> None:
+    def __init__(self, token: Callable[[], str] = token_guardado, transporte: Transporte = transporte_urllib) -> None:
         self.token = token
         self.transporte = transporte
 

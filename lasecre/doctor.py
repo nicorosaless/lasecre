@@ -122,6 +122,41 @@ def _salud(ent: Entorno) -> dict:
     return _c("salud", False, f"{url} no responde (HTTP {estado})", reiniciar)
 
 
+SIN_PLUGIN = "el gateway arrancó sin el plugin de la secre"
+_FALLO_PLUGIN = "Failed to load plugin 'lasecre'"
+_COLA_LOG = 256 * 1024
+
+
+def _por_que_sin_plugin(ent: Entorno) -> str:
+    """El último «Failed to load plugin 'lasecre': …» de `<perfil>/logs/agent.log`."""
+    try:
+        with open(ent.perfil / "logs" / "agent.log", "rb") as f:
+            f.seek(max(0, f.seek(0, os.SEEK_END) - _COLA_LOG))
+            cola = f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+    lineas = [l for l in cola.splitlines() if _FALLO_PLUGIN in l]
+    return lineas[-1].split(_FALLO_PLUGIN, 1)[1].lstrip(": ").strip()[:200] if lineas else ""
+
+
+def _plugin(ent: Entorno) -> dict:
+    """El gateway de Hermes contesta aunque no cargue el plugin, y entonces el
+    chat se queda mudo (incidente del 20-12-2026). La señal es el latido que
+    escribe el plugin desde el proceso del gateway (`caidas.plugin_en_gateway`)."""
+    from lasecre import caidas
+
+    gestor = ent.gestor()
+    estado = gestor.estado(setup.GATEWAY)
+    if not estado["activa"] or not estado["pid"]:
+        return _c("plugin", False, "Sin comprobar: el gateway no está en marcha",
+                  gestor.orden_reiniciar([setup.GATEWAY]), nivel="aviso")
+    if caidas.plugin_en_gateway(ent.raiz, estado["pid"]) is True:
+        return _c("plugin", True, f"El plugin de la secre late dentro del gateway (pid {estado['pid']})")
+    motivo = _por_que_sin_plugin(ent)
+    return _c("plugin", False, SIN_PLUGIN.capitalize() + (f": {motivo}" if motivo else ""),
+              f"mira {ent.perfil / 'logs' / 'agent.log'} y luego {gestor.orden_reiniciar([setup.GATEWAY])}")
+
+
 def _modo(ruta) -> int | None:
     try:
         return stat.S_IMODE(os.stat(ruta).st_mode)
@@ -228,6 +263,7 @@ def doctor(ent: Entorno, a_fondo: bool = False) -> dict:
         *_composio_y_apps(ent, a_fondo),
         _servicios(ent),
         _salud(ent),
+        _plugin(ent),
         _permisos(ent),
         _dispositivos(ent),
         _apns(ent),

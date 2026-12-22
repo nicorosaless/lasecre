@@ -544,6 +544,92 @@ def emitir_cambios(repartidor, cambios: list[dict]) -> dict[str, str]:
     return resultados
 
 
+def lectores_reales(raiz: Path, ahora: datetime, fuentes=FUENTES) -> dict:
+    def raco():
+        from lasecre_upc.raco.api import NOMBRE_FICHERO, AlmacenToken, ApiRaco
+
+        return leer_raco(ApiRaco(AlmacenToken(raiz / NOMBRE_FICHERO)))
+
+    def atenea():
+        from lasecre_upc.atenea import ApiAtenea, token_guardado
+
+        return leer_atenea(ApiAtenea(token=lambda: token_guardado(raiz)), ahora)
+
+    todos = {"raco": raco, "atenea": atenea}
+    return {f: todos[f] for f in fuentes}
+
+
+def pasada(raiz: Path, ahora: datetime, *, seco: bool = False, lectores: dict | None = None,
+           repartidor=None, primera_pasada: bool = False) -> dict:
+    lectores = lectores if lectores is not None else lectores_reales(raiz, ahora)
+    previo = leer_estado(raiz)
+    entregas, leidas, sin_sesion, errores = [], [], {}, {}
+    for fuente, leer in lectores.items():
+        try:
+            entregas += leer()
+            leidas.append(fuente)
+        except SinSesion as exc:
+            sin_sesion[fuente] = exc.motivo
+        except Exception as exc:  # noqa: BLE001 — una fuente caída no para la otra
+            errores[fuente] = f"{type(exc).__name__}: {exc}"[:200]
+    cambios, estado = calcular_diff(previo, entregas, ahora, primera_pasada=primera_pasada,
+                                       fuentes=leidas)
+    sesion, estado = revisar_sesion(estado, sin_sesion, ahora,
+                                       todas_ok=len(leidas) == len(lectores))
+    if sesion:
+        cambios.append(sesion)
+    informe = {"ahora": ahora.isoformat(), "leidas": leidas, "sin_sesion": sin_sesion,
+               "errores": errores, "entregas": len(estado["entregas"]),
+               "cambios": cambios, "emitidos": {}}
+    if seco:
+        informe["eventos"] = [a_evento(c).como_dict() for c in cambios]
+        return informe
+    if cambios:
+        if repartidor is None:
+            from lasecre import avisos
+
+            repartidor = avisos.Repartidor(raiz)
+        informe["emitidos"] = emitir_cambios(repartidor, cambios)
+    guardar_estado(raiz, estado)
+    return informe
+
+
+def leer_de_fondo(raiz: Path, ahora: datetime) -> dict | None:
+    """La pasada que lanza `lasecre.lector` en una instancia normal: solo lo que la persona conectó
+    desde el iPhone (`lasecre_upc.conectar`). None si no ha conectado nada (o si lo lleva, como en
+    la instancia del autor, el timer de `scripts/secre-vigilante-raco.py`)."""
+    from lasecre_upc.atenea import NOMBRE_FICHERO as TOKEN_ATENEA
+    from lasecre_upc.raco.api import NOMBRE_FICHERO as TOKEN_RACO
+
+    fuentes = []
+    try:
+        if json.loads((raiz / TOKEN_RACO).read_text(encoding="utf-8")).get("client_id"):
+            fuentes.append("raco")
+    except (OSError, ValueError, AttributeError):
+        pass
+    if (raiz / TOKEN_ATENEA).is_file():
+        fuentes.append("atenea")
+    if not fuentes:
+        return None
+    informe = pasada(raiz, ahora, lectores=lectores_reales(raiz, ahora, fuentes))
+    leer_examenes(raiz, ahora, informe)
+    return informe
+
+
+def leer_examenes(raiz: Path, ahora: datetime, informe: dict) -> None:
+    """Tras una pasada que ha leído el Racó: sus exámenes, para Plazos. Si fallan, las entregas
+    ya están leídas y solo queda apuntado en el informe."""
+    if "raco" not in informe["leidas"]:
+        return
+    from lasecre_upc import examenes
+    from lasecre_upc.raco.api import NOMBRE_FICHERO, AlmacenToken, ApiRaco
+
+    try:
+        informe["examenes"] = len(examenes.refrescar(raiz, ApiRaco(AlmacenToken(raiz / NOMBRE_FICHERO)), ahora))
+    except Exception as exc:  # noqa: BLE001
+        informe["errores"]["examenes"] = f"{type(exc).__name__}: {exc}"[:200]
+
+
 def ahora_utc() -> datetime:
     return datetime.now(timezone.utc)
 

@@ -76,6 +76,8 @@ export const TIMEOUT_MS = 15_000;
 export const TIMEOUT_TRANSCRIBIR_MS = 130_000;
 /** Un adjunto de hasta 25 MB por Tailscale. */
 export const TIMEOUT_ADJUNTO_MS = 120_000;
+/** Lo del onboarding que habla con el proveedor o reinicia la secre: hasta 30 s (docs/lasecre/onboarding-v2.md). */
+export const TIMEOUT_ONBOARDING_MS = 45_000;
 
 type Config = { url: string; token: string | null; fetch?: FetchSimple; timeoutMs?: number; alRevocar?: () => void };
 
@@ -178,6 +180,7 @@ export async function emparejar(o: {
 export function crearCliente(cfg: { url: string; token: string; fetch?: FetchSimple; timeoutMs?: number; alRevocar?: () => void }) {
   const get = <T>(ruta: string) => llamar<T>(cfg, "GET", ruta);
   const post = <T>(ruta: string, cuerpo: unknown) => llamar<T>(cfg, "POST", ruta, cuerpo);
+  const lento = (metodo: "POST" | "PUT", ruta: string, cuerpo: unknown) => llamar<unknown>({ ...cfg, timeoutMs: TIMEOUT_ONBOARDING_MS }, metodo, `/api/onboarding/${ruta}`, cuerpo);
   return {
     url: base(cfg.url),
     token: cfg.token,
@@ -279,10 +282,15 @@ export function crearCliente(cfg: { url: string; token: string; fetch?: FetchSim
     actuarAviso: (id: string, accion: "hecho" | "archivar" | "silenciar", uid: string) =>
       post<{ ok: boolean; estado: string }>(`/api/avisos/${encodeURIComponent(id)}/accion`, { accion, uid }),
     /* ---------- lasecre (docs/lasecre/contratos-app.md) ---------- */
-    onboarding: () => get<{ ok: true; hecho: boolean; perfil: Record<string, unknown>; nodos: unknown[] }>("/api/onboarding"),
-    guardarPerfil: (perfil: Record<string, unknown>) => llamar<{ ok: true }>(cfg, "PUT", "/api/onboarding/perfil", perfil),
-    conectarNodo: (id: string, volver: string) => post<{ ok: true; url?: string; detalle?: string }>(`/api/onboarding/nodos/${encodeURIComponent(id)}/conectar`, { volver }),
-    finOnboarding: () => post<{ ok: true }>("/api/onboarding/fin", {}),
+    /** Onboarding v2 (docs/lasecre/onboarding-v2.md). Se lee con `leerOnboarding` e `interpretarConectar`. */
+    onboarding: () => get<unknown>("/api/onboarding"),
+    /** Las claves van directas, sin cola ni reintentos: no se guardan en el iPhone. */
+    ponerCerebro: (c: { opcion: string; clave?: string; api?: string }) => lento("POST", "cerebro", c),
+    guardarComposio: (clave: string) => lento("PUT", "composio", { clave }),
+    conectarHerramienta: (id: string, volver: string) => lento("POST", `herramientas/${encodeURIComponent(id)}/conectar`, { volver }),
+    vueltaHerramienta: (id: string, url: string) => lento("POST", `herramientas/${encodeURIComponent(id)}/vuelta`, { url }),
+    claveHerramienta: (id: string, token: string) => lento("POST", `herramientas/${encodeURIComponent(id)}/token`, { token }),
+    finOnboarding: () => lento("POST", "fin", {}),
     /** Informes de fallos para GitHub (§7): leer con `leerInformes`. 404 en un ordenador viejo. */
     informes: () => get<unknown>("/api/issues"),
     publicarInforme: (id: string) => post<{ ok: boolean; estado: string; detalle?: string }>(`/api/issues/${encodeURIComponent(id)}/publicar`, {}),

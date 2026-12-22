@@ -118,6 +118,8 @@ export type PiezaHilo =
   | { k: "secreto"; item: ItemSecreto }
   | { k: "opciones"; id: string; opciones: string[] }
   | { k: "nota"; id: string; tipo: string; texto: string }
+  /** mi último mensaje lleva más de `ESPERA_MS` sin respuesta: «No he recibido respuesta» y reintentar */
+  | { k: "sin_respuesta"; id: string; texto: string; adj?: AdjuntoMensaje[] }
   | { k: "escribiendo" };
 
 /** Un hueco de una hora en el mismo día también lleva separador. */
@@ -134,6 +136,16 @@ export function hayEspera(v: VistaChat, ahora: number): boolean {
   if (!v.esperando) return false;
   const yo = [...v.items].reverse().find((i) => i.clase === "mensaje" && i.quien === "yo");
   return !!yo && ahora - msDe(yo.creado, ahora) < ESPERA_MS;
+}
+
+/**
+ * El turno, para el compositor: `ocupado` (Parar) mientras la secre trabaja, escribe o se la
+ * espera; `sin_respuesta` si la espera caducó sin que llegara nada (el turno murió sin `final`):
+ * entonces no hay nada que parar y el hilo lo dice.
+ */
+export function estadoTurno(v: VistaChat, ahora: number): "libre" | "ocupado" | "sin_respuesta" {
+  if (v.estado || v.escribiendo || hayEspera(v, ahora)) return "ocupado";
+  return v.esperando ? "sin_respuesta" : "libre";
 }
 
 /** La píldora de la cabecera: el paso en curso, «Escribiendo» mientras llega texto o «Pensando». */
@@ -169,6 +181,10 @@ export function hiloReal(v: VistaChat, ahora: number): PiezaHilo[] {
     }
   }
   if (hayEspera(v, ahora) && !v.escribiendo) fuera.push({ k: "escribiendo" });
+  else if (estadoTurno(v, ahora) === "sin_respuesta") {
+    const yo = [...v.items].reverse().find((i): i is Extract<VistaChat["items"][number], { clase: "mensaje" }> => i.clase === "mensaje" && i.quien === "yo");
+    if (yo) fuera.push({ k: "sin_respuesta", id: yo.clave, texto: yo.texto, ...(yo.adjuntos?.length ? { adj: yo.adjuntos } : {}) });
+  }
   return fuera;
 }
 

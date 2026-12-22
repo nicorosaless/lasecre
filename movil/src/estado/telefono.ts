@@ -61,7 +61,8 @@ export function useTelefono() {
       if (!activo) return;
       void reintentar().catch(() => {});
       const estado = await movil.activar(false);
-      if (estado.includes("Ajustes de iOS")) await cliente.desactivarAvisos();
+      // `activar` espera al aviso de permisos: entretanto la sesión puede haber cambiado
+      if (activo && estado.includes("Ajustes de iOS")) await cliente.desactivarAvisos();
     };
     void configurar().then(async () => {
       const url = await Linking.getInitialURL();

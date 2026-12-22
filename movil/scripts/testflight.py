@@ -171,12 +171,11 @@ NOTA_REVISION = (
     "macOS). The phone reaches that computer over the user's private Tailscale network after "
     "pairing with a QR code shown by the computer. There is no shared server and no account to "
     "log in with, so we cannot provide demo credentials. To review it without a computer: on the "
-    "welcome screens tap «Saltar», then «Tengo un código»; on the «Empareja tu iPhone» screen, "
-    "long-press the title «Empareja tu iPhone». The whole app then runs with built-in demo data "
-    "(Bandeja, Plazos, Chat, Configuración). Nothing is sent anywhere in demo mode.")
+    "first screen, long-press the title «Hola, soy tu secre». The whole app then runs with "
+    "built-in demo data (Chat, Bandeja, Plazos, Configuración). Nothing is sent anywhere in demo mode.")
 QUE_PROBAR = (
-    "Primera versión para amigos. Necesitas tener la secre instalada en tu ordenador y Tailscale "
-    "en el ordenador y en el iPhone. Empareja escaneando el QR que te enseña el ordenador. Prueba "
+    "Primera versión para amigos. Necesitas un servidor Linux siempre encendido y Tailscale en él y "
+    "en el iPhone. La primera pantalla te da el comando de instalación; al acabar, escanea su QR. Prueba "
     "el chat, la Bandeja, los Plazos y las aprobaciones (nada se envía, entrega ni borra sin que "
     "lo apruebes tú). Si algo falla, cuéntalo con una captura desde TestFlight.")
 

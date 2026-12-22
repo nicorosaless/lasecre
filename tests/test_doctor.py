@@ -38,6 +38,12 @@ def lista(ent):  # noqa: F811
     ent.ejecutar.respuestas[("systemctl", "--user", "is-active")] = setup.Resultado(0, "active\nactive\n", "")
     ent.ejecutar.respuestas[("tailscale", "serve", "status", "--json")] = setup.Resultado(0, json.dumps(SERVE), "")
     (ent.raiz / "disp.json").write_text(json.dumps([{"id": "d_1"}]))
+    # El gateway en marcha con el plugin dentro: su latido, con su pid.
+    ent.ejecutar.respuestas[("systemctl", "--user", "show", setup.GATEWAY)] = setup.Resultado(
+        0, "ActiveState=active\nNRestarts=0\nMainPID=4242\n", "")
+    from datetime import datetime, timezone
+    (ent.raiz / "latido.json").write_text(json.dumps(
+        {"cuando": datetime.now(timezone.utc).isoformat(timespec="seconds"), "pid": 4242}))
     ent.composio_falso = ent.http
     ent.http = _salud(ent.http, ent.raiz)
     return ent
@@ -51,8 +57,8 @@ def test_todo_en_orden(lista):
     r = doctor.doctor(lista, a_fondo=True)
     assert r["ok"] is True, [c for c in r["chequeos"] if not c["ok"]]
     ids = [c["id"] for c in r["chequeos"]]
-    assert ids[:10] == ["tailscale", "serve", "modelo", "composio", "gmail", "googlecalendar", "servicios",
-                        "salud", "permisos", "dispositivos"]
+    assert ids[:11] == ["tailscale", "serve", "modelo", "composio", "gmail", "googlecalendar", "servicios",
+                        "salud", "plugin", "permisos", "dispositivos"]
     for c in r["chequeos"]:
         assert set(c) == {"id", "ok", "nivel", "detalle", "arreglo"}
     assert CLAVE_COMPOSIO not in json.dumps(r) and CLAVE_MODELO not in json.dumps(r)

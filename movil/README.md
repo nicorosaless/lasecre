@@ -7,7 +7,7 @@ con los datos de prueba del miércoles 9 de diciembre de 2026 a las 18:47. El mo
 - Expo SDK 58, React Native 0.88 y React 19.3. Se usa la SDK 58 y no la 57 de T3 Code porque el
   Expo Go de la App Store solo abre proyectos de la SDK actual, que es la 58.
 - TypeScript estricto. Comprobación: `pnpm tsc --noEmit`.
-- En Expo Go se puede probar la interfaz. Push, compartir, llamadas y dictado local requieren el módulo nativo de iOS. La build nativa para TestFlight sale
+- En Expo Go se puede probar la interfaz. Push, compartir, llamadas, dictado local y volver a la app tras dar un permiso requieren el módulo nativo de iOS. La build nativa para TestFlight sale
   de `app.config.ts` (ver «TestFlight»).
 
 ## Arrancar Metro
@@ -96,6 +96,8 @@ Abre **Apariencia** desde el cajón y mantén pulsado el título «Apariencia».
   cuatro vacíos.
 - Puedes abrir la actividad, la previa de la llamada, la llamada y la Live Activity.
 - Puedes forzar el modo claro u oscuro y cambiar entre Liquid Glass y el material de Muse.
+- En «lasecre» están la bienvenida, el escáner, los fallos al emparejar y el onboarding en cada estado.
+  Van contra un servidor falso (`src/datos/onboardingDemo.ts`). Una clave de menos de 12 caracteres se rechaza.
 - «Reiniciar la demo» devuelve las tres aprobaciones, el secreto y las listas llenas.
 
 En la tarjeta del secreto, un token de menos de 12 caracteres se rechaza. El valor solo vive en el
@@ -126,7 +128,8 @@ campo nativo (`secureTextEntry`) y en una referencia local, y se borra al guarda
 - `src/estado/`: estado de la demo y del chat (aprobaciones con su `hasta`, secreto y mensajes).
 - `src/cromo/`: cabecera, pestañas flotantes y cajón.
 - `src/pantallas/`: Chat, Bandeja, Plazos, Ideas, Espacios, Conexiones, Avisos, Apariencia, hojas,
-  llamada y Live Activity.
+  llamada y Live Activity. `Entrada.tsx` lleva lo de antes de emparejar (bienvenida, escáner y código)
+  y `onboarding/`, el modelo y las herramientas. Contrato: `docs/lasecre/onboarding-v2.md`.
 - `src/ui/`: piezas comunes, iconos de Tabler (trazo 1,75), menú contextual, avisos y fondos.
 - `assets/ilustraciones/`: copia de `docs/app-secre/prototipos/ilustraciones/`, sin las versiones `-raw`.
 - `capturas/`: capturas del simulador (iPhone 18 Pro, iOS 27) en oscuro y en claro.

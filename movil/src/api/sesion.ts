@@ -13,8 +13,6 @@ import { normalizarCodigoCorto, normalizarUrl } from "./enlace";
 import { NoAutorizado } from "./errores";
 import type { Sesion } from "./tipos";
 
-export { analizarEnlace, normalizarCodigoCorto, normalizarUrl } from "./enlace";
-
 const CLAVE = "naru.sesion";
 const OPCIONES: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK };
 const CODIGO_LARGO = /^[A-Za-z0-9_-]{43}$/;

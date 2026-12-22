@@ -198,6 +198,8 @@ function LlamadaDemo() {
 /* ---------- la pantalla (M-15 de la v7): halo, miga, nombre, «estado · reloj», barras y dos botones ---------- */
 
 const BARRAS = 14;
+/** Alto máximo de una barra (6 + 32 con el nivel a tope); las demás alturas son escalas de esta. */
+const ALTO_BARRA = 38;
 /** Perfil de las barras con nivel real: más altas en el centro, sin repetirse. */
 const FORMA = [0.42, 0.6, 0.5, 0.78, 0.66, 0.92, 1, 0.86, 0.97, 0.7, 0.8, 0.56, 0.64, 0.45];
 
@@ -333,8 +335,9 @@ function Barra({ i, barras, color, quieto }: { i: number; barras: VistaLlamada["
       h.value = withTiming(6 + nivel * 32 * forma, { duration: nivel > 0 ? 90 : 150 });
     }
   }, [onda, nivel, forma, quieto, h, i]);
-  const st = useAnimatedStyle(() => ({ height: h.value }));
-  return <Animated.View style={[{ width: 4, borderRadius: 2, backgroundColor: color, opacity: 0.85 }, st]} />;
+  // escala, no alto: animar `height` recalcula el layout de la fila en cada cuadro
+  const st = useAnimatedStyle(() => ({ transform: [{ scaleY: h.value / ALTO_BARRA }] }));
+  return <Animated.View style={[{ width: 4, height: ALTO_BARRA, borderRadius: 2, backgroundColor: color, opacity: 0.85 }, st]} />;
 }
 
 function BotonLlamada({

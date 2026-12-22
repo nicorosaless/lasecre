@@ -71,9 +71,20 @@ const DETALLE_POR_DEFECTO: Record<EstadoServicio, string> = {
   desconocido: "Sin datos todavía",
 };
 
-/** La tarjeta de estado: lo peor manda en el título; «Reconectar» si algo está mal o no se sabe. */
-export function resumenServicios(s: Servicios, ahora: Date): ResumenServicios {
+/** Lo que dice la lista de conexiones (`conexionesPorArreglar`): la misma frase en la tarjeta y en la fila. */
+export function textoPorArreglar(n: number): string {
+  return n === 0 ? "Todo en orden" : n === 1 ? "1 necesita que hagas algo" : `${n} necesitan que hagas algo`;
+}
+
+/**
+ * La tarjeta de estado: lo peor manda en el título; «Reconectar» si algo está mal o no se sabe.
+ * `porArreglar` (la lista de conexiones, si se tiene): la línea de las conexiones dice lo mismo
+ * que la fila «Conexiones» de abajo; solo una caída que vea el ordenador (`mal`) pasa por delante.
+ */
+export function resumenServicios(s: Servicios, ahora: Date, porArreglar: number | null = null): ResumenServicios {
+  const deLista = (id: IdServicio) => id === "conexiones" && porArreglar !== null && s.conexiones?.estado !== "mal";
   const filas: FilaServicio[] = ORDEN_SERVICIOS.filter((id) => s[id]).map((id) => {
+    if (deLista(id)) return { id, nombre: NOMBRE_SERVICIO[id], tono: porArreglar ? "aviso" : "bien", detalle: textoPorArreglar(porArreglar!) };
     const x = s[id]!;
     const desde = x.estado === "bien" ? "" : textoDesde(x.desde, ahora);
     const detalle = [x.detalle || DETALLE_POR_DEFECTO[x.estado], desde].filter(Boolean).join(", ");
@@ -81,7 +92,7 @@ export function resumenServicios(s: Servicios, ahora: Date): ResumenServicios {
   });
   const peor: Tono = filas.some((f) => f.tono === "mal") ? "mal" : filas.some((f) => f.tono === "aviso") ? "aviso" : "bien";
   const titulo = peor === "bien" ? "Todo en marcha" : peor === "aviso" ? "Funciona, con algún aviso" : "Algo no va dentro de tu ordenador";
-  const reconectable = ORDEN_SERVICIOS.some((id) => s[id] && (s[id]!.estado === "mal" || s[id]!.estado === "desconocido"));
+  const reconectable = ORDEN_SERVICIOS.some((id) => s[id] && !deLista(id) && (s[id]!.estado === "mal" || s[id]!.estado === "desconocido"));
   return { tono: peor, titulo, filas, reconectable };
 }
 

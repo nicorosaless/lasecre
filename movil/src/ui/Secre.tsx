@@ -44,11 +44,14 @@ export function SecreViva({
   size,
   alTocar,
   etiqueta,
+  pausada,
 }: {
   pose: PoseMiga;
   size: number;
   alTocar?: (seguidos: number) => void;
   etiqueta?: string;
+  /** no se ve (pantalla encima, cajón abierto): no anima */
+  pausada?: boolean;
 }) {
   const { cuerpo, cara } = useApariencia().colorSecre;
   const [arrastrando, setArrastrando] = useState(false);
@@ -62,7 +65,7 @@ export function SecreViva({
       onAccessibilityAction={() => alTocar?.(1)}
       style={{ width: size, height: size }}
     >
-      <Atenta gesto={arrastrando ? "arrastre" : GESTO[pose]} size={size} cuerpo={cuerpo} cara={cara} interactiva alTocar={alTocar} alArrastrar={setArrastrando} />
+      <Atenta gesto={arrastrando ? "arrastre" : GESTO[pose]} size={size} cuerpo={cuerpo} cara={cara} interactiva alTocar={alTocar} alArrastrar={setArrastrando} pausada={pausada} />
     </View>
   );
 }
