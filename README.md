@@ -1,11 +1,22 @@
+<div align="center">
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="movil/assets/readme/bienvenida-oscuro.svg"><img src="movil/assets/readme/bienvenida-claro.svg" width="220" alt="La secre saluda con la mano"></picture>
+
 # La secre
 
-La secre es una asistente personal que vive en tu ordenador, no en la nube.
+Una asistente personal que vive en tu ordenador, no en la nube.
+
+</div>
+
 Lee tu correo y tu calendario, te avisa de lo que importa y hace recados por
 ti. Le hablas desde una app en el iPhone.
 
 Nada sale sin tu permiso: antes de enviar, entregar, borrar o pagar algo, te
 pide aprobación en el iPhone. Cada fecha que te da lleva su fuente.
+
+| <picture><source media="(prefers-color-scheme: dark)" srcset="movil/assets/readme/buscando-oscuro.svg"><img src="movil/assets/readme/buscando-claro.svg" width="150" alt="La secre busca con una lupa"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="movil/assets/readme/conduce-oscuro.svg"><img src="movil/assets/readme/conduce-claro.svg" width="150" alt="La secre trabaja con cascos y un portátil"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="movil/assets/readme/esperando-oscuro.svg"><img src="movil/assets/readme/esperando-claro.svg" width="150" alt="La secre te enseña un papel para que lo firmes"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="movil/assets/readme/hecho-oscuro.svg"><img src="movil/assets/readme/hecho-claro.svg" width="150" alt="La secre levanta los brazos"></picture> |
+|:---:|:---:|:---:|:---:|
+| **Busca**<br>En tu correo, tu calendario y la web | **Trabaja**<br>Hace el recado en tu ordenador | **Te espera**<br>Te enseña lo que va a enviar y no sigue sin tu sí | **Hecho**<br>Te dice qué ha hecho |
 
 Está hecha sobre [Hermes Agent](https://github.com/NousResearch/hermes-agent).
 
@@ -111,6 +122,13 @@ toca.
   automático y, en Ajustes del Sistema › Energía, evita que el Mac entre en
   reposo.
 - Sus registros están en `~/Library/Logs/lasecre/`.
+
+## Ponle color
+
+<img src="movil/assets/readme/colores.svg" width="560" alt="La secre en ocho colores">
+
+En la app, Apariencia tiene 16 colores para ella y un selector libre. Si la
+tocas te dice en qué está, y si la tocas demasiado se queja.
 
 ## Qué hay en este repo
 
