@@ -28,7 +28,6 @@ from lasecre.util.http import abrir
 API = "https://api.telegram.org"
 # Solo para pruebas aisladas: un servidor local que haga de Bot API.
 VARIABLE_API = "SECRETARIA_TELEGRAM_API"
-VAR_API = VARIABLE_API  # nombre que usa el benchmark difícil
 TIMEOUT_POR_DEFECTO = 20
 
 Transporte = Callable[[str, bytes, dict[str, str], int], bytes]
@@ -117,22 +116,6 @@ class Telegram:
         message_id = (respuesta.get("result") or {}).get("message_id")
         return message_id if isinstance(message_id, int) else True
 
-    def editar_foto(self, message_id: int, png: bytes, caption: str) -> None:
-        """Cambia en sitio la foto y el pie de un mensaje (`editMessageMedia`)."""
-        frontera = f"----secretaria{secrets.token_hex(16)}"
-        medio = json.dumps({"type": "photo", "media": "attach://foto", "caption": caption},
-                           ensure_ascii=False)
-        cuerpo = _multipart(
-            frontera,
-            campos={"chat_id": self.chat_id, "message_id": str(message_id), "media": medio},
-            fichero=("foto", "captura.png", "image/png", png),
-        )
-        self._llamar(
-            "editMessageMedia",
-            cuerpo,
-            {"Content-Type": f"multipart/form-data; boundary={frontera}"},
-        )
-
     def enviar_documento(self, datos: bytes, nombre: str, caption: str = "") -> bool:
         frontera = f"----secretaria{secrets.token_hex(16)}"
         cuerpo = _multipart(
@@ -146,17 +129,6 @@ class Telegram:
             {"Content-Type": f"multipart/form-data; boundary={frontera}"},
         )
         return True
-
-    def crear_tema(self, nombre: str) -> int:
-        """Crea un tema en el grupo (`createForumTopic`) y devuelve su hilo.
-
-        El bot tiene que ser admin con permiso para gestionar temas.
-        """
-        respuesta = self._json("createForumTopic", {"chat_id": self.chat_id, "name": nombre})
-        hilo = (respuesta.get("result") or {}).get("message_thread_id")
-        if not isinstance(hilo, int):
-            raise TelegramError("createForumTopic: sin message_thread_id")
-        return hilo
 
     # --- mensaje de estado (narración) ----------------------------------------
     #
@@ -322,7 +294,7 @@ _USUARIO = __import__("re").compile(r"^[A-Za-z][A-Za-z0-9_]{3,31}$")
 def usuario_del_bot(raiz: Path | str, env_perfil: Path | str | None = None,
                     transporte: Transporte | None = None) -> str:
     """El usuario del bot de la secre («secre_bot»), para los enlaces
-    `https://t.me/<bot>?start=…` (plan-secre-bark, punto 5).
+    `https://t.me/<bot>?start=…`.
 
     `SECRETARIA_BOT_USUARIO` manda; si no, la caché `telegram-bot.json` de la
     raíz de estado; si no, `getMe` con el token del perfil, y se cachea. Vacío

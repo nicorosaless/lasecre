@@ -1,7 +1,6 @@
 """Lazos abiertos: el almacén y la detección de correos y PRs sin red."""
 from __future__ import annotations
 
-import os
 import stat
 from datetime import datetime, timedelta, timezone
 

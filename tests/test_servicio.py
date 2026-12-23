@@ -7,7 +7,6 @@ import time
 from datetime import timedelta
 
 import pytest
-from tests import privado
 from ayudas import (
     abrir_tarea,
     ID_TELEGRAM_FALSO,
@@ -607,7 +606,6 @@ def test_un_codigo_depositado_en_la_carrera_del_timeout_no_sobrevive(servicio, m
 
 
 def test_el_timeout_vacia_el_buzon_de_esa_solicitud(servicio):
-    from lasecre.almacen import TipoSolicitud
 
     iniciar(servicio, "entrar en Raco")
     responder_2fa(servicio)

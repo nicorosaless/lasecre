@@ -6,23 +6,21 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from lasecre import avisos, bark, cierre_correo, eventos, productores
-from tests.bark_falso import CLAVE, BarkFalso
+from lasecre import avisos, cierre_correo, eventos, productores, pushes
+from tests.app_falsa import AppFalsa
 
 AHORA = datetime(2026, 11, 29, 9, 0, tzinfo=timezone.utc)
 
 
 @pytest.fixture
 def servidor():
-    falso = BarkFalso()
-    yield falso
-    falso.cerrar()
+    return AppFalsa()
 
 
 @pytest.fixture
 def rep(tmp_path, servidor):
     return avisos.Repartidor(tmp_path, reloj=lambda: AHORA, bot="secre_bot", reglas=[],
-                             bark=bark.Bark(bark.Config(servidor.url, CLAVE)), telegram=object())
+                             app=servidor, telegram=object())
 
 
 def mensaje(*etiquetas: str, cuando: str = "2026-11-29T08:00:00Z") -> dict:
@@ -81,7 +79,7 @@ def test_contestado_o_archivado_cierra_y_borra_la_notificacion(rep, servidor):
     # El cierre no cambia la urgencia ni lo sensible del aviso.
     assert libro.por_clave("gmail:h2").sensible and libro.por_clave("gmail:h2").grupo == "cuentas"
     borrados = [r for r in servidor.recibidos if r.get("delete")]
-    assert {r["id"] for r in borrados} == {bark.id_de(contestado.clave), bark.id_de(archivado.clave)}
+    assert {r["id"] for r in borrados} == {pushes.id_de(contestado.clave), pushes.id_de(archivado.clave)}
 
 
 def test_un_correo_tecnico_con_hilo_tambien_se_mira(rep):
@@ -193,4 +191,4 @@ def test_un_informativo_se_cierra_solo_a_las_24_horas(rep, servidor):
     libro = eventos.Libro(rep.raiz)
     assert libro.por_clave("t3:hilo-1").estado == "resuelto"
     assert libro.por_clave("t3:hilo-2").estado == "abierto"
-    assert servidor.recibidos[-1] == {"id": bark.id_de("t3:hilo-1"), "delete": "1"}
+    assert servidor.recibidos[-1] == {"id": pushes.id_de("t3:hilo-1"), "delete": "1"}

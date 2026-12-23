@@ -85,11 +85,6 @@ def test_ver_json_es_el_resumen():
     assert json.loads(script.ver(como_json=True)) == cx.resumen()
 
 
-def test_origen_bark_no_lleva_la_llave():
-    assert script.ping_bark("https://api.day.app/LLAVEDELDISPOSITIVO") == "https://api.day.app/ping"
-    assert script.ping_bark("http://10.0.0.2:8080/k/") == "http://10.0.0.2:8080/ping"
-
-
 @pytest.mark.parametrize("texto, error", [
     ('{"own_jid": "x", "state": "ready", "type": "setup_state"}', None),
     ('{"state": "pairing_required"}', "login required"),

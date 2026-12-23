@@ -260,12 +260,6 @@ def test_el_display_y_el_xauthority_llegan_al_proceso(tmp_path):
     assert d.entorno["XAUTHORITY"].endswith("Xauthority")
 
 
-def test_teclear_y_entrar_es_teclear_mas_return(driver):
-    driver.teclear_y_entrar(driver.buscar("raco"), "314159")
-    tools = [c["tool"] for c in llamadas(driver.registro)]
-    assert tools[-3:] == ["bring_to_front", "type_text", "press_key"]
-
-
 def test_una_escalada_a_primer_plano_se_reintenta_en_primer_plano(tmp_path):
     """Revisión 2026-11-19: sin `code`, el driver pedía primer plano con
     `escalation.target` y no se reintentaba. En primer plano, la misma

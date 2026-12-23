@@ -17,7 +17,7 @@ URL = "https://connect.composio.dev/link/lk_SECRETO123"
 
 
 class ComposioCLIFalso:
-    """Lo que usa `conectar.enlace_legado` de `ClienteHTTP`."""
+    """Lo que usa `conectar.enlace_legado_cuenta` de `ClienteHTTP`."""
 
     timeout_s = 5.0
     _es = staticmethod(ClienteHTTP._es)

@@ -146,7 +146,6 @@ _IDENTIFICADOR = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-
 _INVITA = re.compile(r"attendee|send_?updates|send-updates", re.IGNORECASE)
 
 _ENVIA = ("SEND", "REPLY", "FORWARD")
-_BORRA = ("DELETE", "TRASH")
 _LEE = ("FETCH", "LIST", "GET", "FIND", "SEARCH")
 
 

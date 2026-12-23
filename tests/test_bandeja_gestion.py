@@ -137,6 +137,18 @@ def test_hecho_resuelve_y_deshacer_lo_vuelve_a_abrir(raiz):
     assert bandeja_avisos.leer_cambio(raiz) == {"version": antes + 1, "que": "avisos"}
 
 
+def test_deshacer_lo_devuelve_a_su_dia(raiz):
+    libro = eventos.Libro(raiz)
+    hace_una_semana = datetime.now(timezone.utc) - timedelta(days=7)
+    fila, _ = libro.registrar(eventos.Evento(clave="caja:v", origen="caja", grupo="caja", titulo="Disco lleno"),
+                              hace_una_semana)
+    bandeja_avisos.actuar(raiz, fila.short_id, "archivar")
+    assert libro.buscar(fila.short_id).ultima > hace_una_semana
+    bandeja_avisos.actuar(raiz, fila.short_id, "deshacer")
+    vuelta = libro.buscar(fila.short_id)
+    assert vuelta.ultima == fila.ultima and "ultima_abierto" not in (vuelta.contexto or {})
+
+
 def test_hecho_no_cabe_en_lo_que_se_cierra_solo(raiz):
     fila = _aviso(raiz, "caja:x", "caja", "caja", "Disco de datos al 91 %")
     with pytest.raises(bandeja_avisos.AccionNoPermitida, match="archivar"):

@@ -63,7 +63,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, Protocol
-from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
 

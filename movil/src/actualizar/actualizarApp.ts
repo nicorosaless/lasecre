@@ -60,18 +60,11 @@ export interface OpcionesComprobar {
 }
 
 const CODIGOS_NO_DISPONIBLE = new Set(["ERR_NOT_AVAILABLE_IN_DEV_CLIENT", "ERR_UPDATES_DISABLED"]);
-export const TOQUES_OCULTOS = 5;
 export const PREGUNTAR_TRAS_MS = 30 * 60 * 1000;
 export const VOLVER_A_MIRAR_TRAS_MS = 15 * 60 * 1000;
 
 export function disponible(cliente: Pick<ClienteActualizacion, "isEnabled">, desarrollo = false): boolean {
   return cliente.isEnabled && !desarrollo;
-}
-
-/** El botón escondido: cinco toques seguidos en la versión buscan una actualización a mano. */
-export function toqueOculto(cuenta: number): { siguiente: number; buscar: boolean } {
-  const siguiente = cuenta + 1;
-  return siguiente >= TOQUES_OCULTOS ? { siguiente: 0, buscar: true } : { siguiente, buscar: false };
 }
 
 /** Al volver a primer plano: solo si estuvo fuera 15 min o más y no hay una descarga esperando. */

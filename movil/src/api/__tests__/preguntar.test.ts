@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { EventoRespuesta } from "../../estado/busqueda";
-import { eventoDeMensaje, preguntarBandeja, SinPreguntar, type FetchPost } from "../preguntar";
+import { eventoDeMensaje, preguntarBandeja, type FetchPost } from "../preguntar";
 
 const cuerpo = (trozos: string[]) => {
   const enc = new TextEncoder();
@@ -40,10 +40,10 @@ test("preguntarBandeja: manda la pregunta y lee el streaming partido por cualqui
   assert.deepEqual(evs, [{ tipo: "delta", texto: "Te faltan" }, { tipo: "fuentes", ids: ["p1"] }, { tipo: "fin" }]);
 });
 
-test("preguntarBandeja: 404 es un enlace viejo; cortarse sin «fin» es un error", async () => {
+test("preguntarBandeja: un 404 falla; cortarse sin «fin» es un error", async () => {
   await assert.rejects(
     preguntarBandeja({ url: "u", token: "t", pregunta: "x", uid: "u", fetch: async () => ({ ok: false, status: 404, body: null }), alEvento: () => {} }),
-    SinPreguntar,
+    /estado 404/,
   );
   const evs: EventoRespuesta[] = [];
   await preguntarBandeja({

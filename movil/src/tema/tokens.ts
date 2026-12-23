@@ -31,9 +31,12 @@ export const ACENTOS: Record<AcentoId, Acento> = {
   },
   azul: {
     nombre: "Azul",
-    muestra: "#006FDE",
-    claro: { bn: "#CBE5FF", bnT: "#111112", b1: "#005ABF", b1T: "#FFFFFF", acc: "#0064D4" },
-    oscuro: { bn: "#006FDE", bnT: "#FFFFFF", b1: "#006FDE", b1T: "#FFFFFF", acc: "#4B93FF" },
+    // Burbuja del tema «Blue» de Muse (#B8DBFE) en los dos modos (13-12-2026). En oscuro
+    // va con texto oscuro y, por A-03, el botón principal y el interruptor la siguen, con el
+    // pulgar oscuro como en monocromo.
+    muestra: "#B8DBFE",
+    claro: { bn: "#B8DBFE", bnT: "#111112", b1: "#005ABF", b1T: "#FFFFFF", acc: "#0064D4" },
+    oscuro: { bn: "#B8DBFE", bnT: "#111112", b1: "#B8DBFE", b1T: "#111112", acc: "#4B93FF", thumb: "#111112" },
   },
   indigo: {
     nombre: "Índigo",

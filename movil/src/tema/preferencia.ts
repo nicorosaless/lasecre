@@ -19,7 +19,6 @@ export const NOMBRE_MODO: Record<ModoTema, string> = { claro: "Claro", oscuro: "
 export const PREFERENCIA_INICIAL: Preferencia = { acento: "mono", fondo: "liso", modo: "sistema", secre: "tinta" };
 
 export const ORDEN_SECRE: readonly ColorSecreId[] = PALETA_SECRE.map((c) => c.id);
-export const NOMBRE_SECRE = (id: ColorSecreId): string => PALETA_SECRE.find((c) => c.id === id)?.nombre ?? (esHex(id) ? "Tu color" : "Tinta");
 
 const TINTA = "#111112";
 const PAPEL = "#FFFFFF";

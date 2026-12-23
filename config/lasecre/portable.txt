@@ -38,7 +38,6 @@ lasecre/lazos.py	Europe/Madrid	pendiente: la zona sale de instancia.zona (otro a
 lasecre/lazos.py	secretaria-upc	pendiente: nombre heredado de la instancia del autor (perfil, estado o unidades por defecto)
 lasecre/limites.py	Europe/Madrid	pendiente: la zona sale de instancia.zona (otro agente, v1)
 lasecre/linter_estilo.py	secretaria-upc	pendiente: nombre heredado de la instancia del autor (perfil, estado o unidades por defecto)
-lasecre/memoria_web.py	secretaria-upc	pendiente: nombre heredado de la instancia del autor (perfil, estado o unidades por defecto)
 lasecre/pagina_aviso.py	Europe/Madrid	pendiente: la zona sale de instancia.zona (otro agente, v1)
 lasecre/pasadas.py	Europe/Madrid	pendiente: la zona sale de instancia.zona (otro agente, v1)
 lasecre/pasadas.py	secretaria-upc	pendiente: nombre heredado de la instancia del autor (perfil, estado o unidades por defecto)
@@ -71,7 +70,6 @@ pruebas/e2e/Dockerfile	secretaria-upc	pendiente: nombre heredado de la instancia
 pruebas/e2e/correr-dentro.sh	Europe/Madrid	pendiente: la zona sale de instancia.zona (otro agente, v1)
 pruebas/e2e/correr-dentro.sh	secretaria-upc	pendiente: nombre heredado de la instancia del autor (perfil, estado o unidades por defecto)
 pruebas/e2e/demo-dentro.sh	secretaria-upc	pendiente: dentro del contenedor de la demo, mismo árbol que correr-dentro.sh
-scripts/lasecre-renombrar.py	secretaria-upc	la herramienta que renombra la instancia vieja a lasecre
 scripts/secre-avisos-emparejar	secretaria-upc	pendiente: nombre heredado de la instancia del autor (perfil, estado o unidades por defecto)
 scripts/secre-conexiones	secretaria-upc	pendiente: nombre heredado de la instancia del autor (perfil, estado o unidades por defecto)
 scripts/secre-enlace-t3	secretaria-upc	pendiente: nombre heredado de la instancia del autor (perfil, estado o unidades por defecto)
@@ -85,7 +83,6 @@ tests/test_conexiones.py	secretaria-upc	pendiente: nombre heredado de la instanc
 tests/test_enlace_compartir.py	secretaria-upc	pendiente: nombre heredado de la instancia del autor (perfil, estado o unidades por defecto)
 tests/test_enlace_emparejar.py	secretaria-upc	pendiente: nombre heredado de la instancia del autor (perfil, estado o unidades por defecto)
 tests/test_eventos_higiene.py	secretaria-upc	pendiente: nombre heredado de la instancia del autor (perfil, estado o unidades por defecto)
-tests/test_lasecre_renombrar.py	secretaria-upc	prueba la herramienta que renombra la instancia vieja
 tests/test_lasecre_reparto.py	secretaria-upc	pendiente: nombre heredado de la instancia del autor (perfil, estado o unidades por defecto)
 tests/test_lasecre_reparto.py	ubuntu-devbox	el test comprueba que la lista negra lo caza
 tests/test_narracion.py	secretaria-upc	pendiente: nombre heredado de la instancia del autor (perfil, estado o unidades por defecto)

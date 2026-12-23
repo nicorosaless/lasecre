@@ -265,21 +265,6 @@ def test_un_caducado_que_vuelve_se_reabre(tmp_path):
 # --- resolver por hilo de Gmail ----------------------------------------------------------
 
 
-def test_resolver_por_hilo(tmp_path):
-    libro = Libro(tmp_path)
-    apunta(libro, ev("gmail:1a22beddd4c680ea", "correo", "nat propone cambiar el orden"))
-    apunta(libro, ev("lazo:6", "agenda", "Sin respuesta: Cambridge",
-                     contexto={"gmail_hilo": "1a23c2c98a9ea845"}))
-    apunta(libro, ev("gmail:otro", "correo", "otro hilo"))
-    assert libro.resolver_por_hilo("1a22beddd4c680ea", ahora=AHORA) == 1
-    assert libro.resolver_por_hilo("1a23c2c98a9ea845", motivo="archivado", ahora=AHORA) == 1
-    assert libro.resolver_por_hilo("1a23c2c98a9ea845", ahora=AHORA) == 0
-    assert libro.resolver_por_hilo("", ahora=AHORA) == 0
-    assert libro.por_clave("gmail:1a22beddd4c680ea").contexto["cierre"] == "respondido"
-    assert libro.por_clave("lazo:6").contexto["cierre"] == "archivado"
-    assert [f.clave for f in libro.recientes(10)] == ["gmail:otro"]
-
-
 # --- el plan de limpieza (lo que usa scripts/secre-limpiar-eventos.py) -------------------
 
 

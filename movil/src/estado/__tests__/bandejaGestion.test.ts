@@ -2,21 +2,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { NoAutorizado, Servidor, SinRed } from "../../api/errores";
 import type { AvisoApi, PlazoApi } from "../../api/tipos";
 import {
   accionesAviso,
-  accionesPlazo,
-  caeALaRutaVieja,
-  CONFIG_POR_DEFECTO,
   enlaceWebFuente,
   enlacesFuente,
   etiquetaAccion,
-  filtrarBandeja,
-  filtrosParaGuardar,
-  filtrosVisibles,
-  leerConfigFiltros,
-  migrarFiltros,
   plazoParaRecrear,
   principalAviso,
   textoHecho,
@@ -91,40 +82,6 @@ test("enlaceWebFuente: la web del correo como segunda vía, solo si también hay
   assert.equal(enlaceWebFuente(null), null);
 });
 
-test("filtros de la caja: personalizados como chips y migración la primera vez", () => {
-  const conPropio = leerConfigFiltros(
-    JSON.stringify({ orden: ["f_0a0b0c", "correo"], ocultos: [], personalizados: [{ id: "f_0a0b0c", nombre: "UPC", remitente: "upc.edu" }] }),
-  );
-  assert.equal(conPropio.orden[0], "f_0a0b0c");
-  const avisos = [aviso({ de: "Ana <ana@upc.edu>" }), aviso({ de: "Banco <no@banco.es>" })];
-  assert.equal(filtrarBandeja(avisos, "f_0a0b0c", conPropio).length, 1);
-  const chips = filtrosVisibles(conPropio, avisos);
-  assert.deepEqual(
-    chips.slice(0, 2).map((c) => c.etiqueta),
-    ["Todo", "UPC"],
-  );
-  // Lo que había en el teléfono sube la primera vez; después manda la caja.
-  const local = JSON.stringify({ orden: ["correo", "para_ti"], ocultos: [] });
-  assert.deepEqual(migrarFiltros(local, { ...CONFIG_POR_DEFECTO, guardado: false }), { subir: true, config: leerConfigFiltros(local) });
-  assert.deepEqual(migrarFiltros(local, { ...conPropio, guardado: true }), { subir: false, config: conPropio });
-  assert.deepEqual(migrarFiltros(null, { ...CONFIG_POR_DEFECTO, guardado: false }), { subir: false, config: CONFIG_POR_DEFECTO });
-});
-
-test("accionesPlazo: los manuales se editan y se borran; los demás solo se ocultan", () => {
-  const base = { id: "raco:lab12", origen: "raco", titulo: "Lab 12", asignatura: "", fecha: null, fuente: "", estado_entrega: "pendiente", plazo_confirmado: false, url: "" } as PlazoApi;
-  assert.deepEqual(accionesPlazo({ ...base, acciones: ["abrir", "ocultar"] }), ["abrir", "ocultar"]);
-  assert.deepEqual(accionesPlazo({ ...base, url: "https://raco.fib.upc.edu/x" }), ["abrir"], "enlace viejo: solo abrir");
-  assert.deepEqual(accionesPlazo({ ...base, id: "manual:m_00000000", acciones: ["editar", "borrar"] }), ["editar", "borrar"]);
-});
-
-test("filtrosParaGuardar: el orden y lo oculto son de la app; los filtros propios, de lo último de la caja", () => {
-  const nuevo = { id: "f_0c0c0c", nombre: "LinkedIn", remitente: "linkedin.com" };
-  const enApp = { orden: ["correo", "para_ti"], ocultos: ["urgente"] } as typeof CONFIG_POR_DEFECTO;
-  const caja = { orden: ["para_ti", "f_0c0c0c"], ocultos: [], personalizados: [nuevo], guardado: true };
-  assert.deepEqual(filtrosParaGuardar(enApp, caja), { orden: ["correo", "para_ti"], ocultos: ["urgente"], personalizados: [nuevo] });
-  assert.deepEqual(filtrosParaGuardar(enApp, { orden: [], ocultos: [] }), { orden: ["correo", "para_ti"], ocultos: ["urgente"], personalizados: [] });
-});
-
 test("plazoParaRecrear: deshacer un borrado lo apunta igual, con su nota, su enlace y su tipo", () => {
   const borrado = {
     id: "manual:m_0a0b0c0d", origen: "manual", titulo: "Pagar la matrícula", asignatura: "", fecha: "2026-12-20", fuente: "Tú, desde la app",
@@ -138,10 +95,3 @@ test("plazoParaRecrear: deshacer un borrado lo apunta igual, con su nota, su enl
   assert.deepEqual(pelado, { titulo: "Pagar la matrícula", fecha: "2026-12-20", fuente: "Tú, desde la app", plazo_confirmado: true, categoria: "tareas" });
 });
 
-test("caeALaRutaVieja: solo un 404 (un enlace sin «/accion») va por la respuesta de siempre", () => {
-  assert.equal(caeALaRutaVieja(new Servidor(404, "")), true);
-  assert.equal(caeALaRutaVieja(new Servidor(409, "«hecho» no cabe en este aviso")), false);
-  assert.equal(caeALaRutaVieja(new Servidor(500, "")), false);
-  assert.equal(caeALaRutaVieja(new SinRed()), false);
-  assert.equal(caeALaRutaVieja(new NoAutorizado(401)), false);
-});

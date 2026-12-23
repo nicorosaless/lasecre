@@ -42,8 +42,6 @@ from lasecre.util.fs import cerrojo
 FICHERO = "chat.sqlite3"
 DIAS_RETENCION = 30
 TIPOS_SALIDA = ("final", "tarjeta", "secreto_estado", "aviso", "sistema")
-TIPOS_VIVOS = ("delta", "final", "tarjeta", "secreto", "estado", "aviso", "tarea", "paso",
-               "fotograma")
 # Del navegador: cuántas tareas y pasos por tarea se recuerdan, y cuánto vale un fotograma
 # (lo mismo que su `url`, `tareas_navegador.CADUCA_FOTOGRAMA_S`).
 TAREAS_RECORDADAS = 10

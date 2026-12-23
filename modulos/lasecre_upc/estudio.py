@@ -271,10 +271,6 @@ def bloques_de_estudio(eventos: list[dict]) -> list[dict]:
 
 # --- empujones ---------------------------------------------------------------------
 
-def marcar_empezado(estado: dict, evento_id: str) -> None:
-    estado[f"empezado|{evento_id}"] = True
-
-
 def _hm(momento: datetime) -> str:
     return momento.astimezone(MADRID).strftime("%H:%M")
 

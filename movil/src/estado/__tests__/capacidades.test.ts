@@ -38,7 +38,7 @@ test("el cajón cuenta solo lo que tienes que arreglar tú", () => {
   const lista = [
     con({ nombre: "racó", ok: false, clase_error: "auth_caducada" }),
     con({ nombre: "github", ok: false, clase_error: "falta_permiso" }),
-    con({ nombre: "bark", ok: false, clase_error: "nuestro" }),
+    con({ nombre: "cliproxy", ok: false, clase_error: "nuestro" }),
     con({ nombre: "gmail", ok: false, clase_error: "red" }),
     con({ nombre: "t3", ok: false, clase_error: "limite" }),
     con({ nombre: "otra", ok: false, clase_error: "desconocido" }),
@@ -62,7 +62,7 @@ test("con el enlace de R8, el cajón cuenta solo necesita_accion, y El Racó una
     con({ nombre: "raco_web", servicio: "raco", ok: false, clase_error: "auth_caducada", necesita_accion: true }),
     con({ nombre: "calendar", servicio: "google_calendar", ok: false, clase_error: "nuestro", necesita_accion: false }),
     con({ nombre: "gmail", servicio: "gmail", ok: false, necesita_accion: true }),
-    con({ nombre: "bark", servicio: "bark", ok: true, necesita_accion: false }),
+    con({ nombre: "telegram", servicio: "telegram", ok: true, necesita_accion: false }),
   ];
   assert.equal(conexionesPorArreglar(lista), 2);
 });

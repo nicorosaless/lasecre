@@ -10,7 +10,6 @@ modelo tampoco necesita `date -d … +%u` para saber en qué día cae una cita
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
 from lasecre.instancia import zona_local
 
 MADRID = zona_local()

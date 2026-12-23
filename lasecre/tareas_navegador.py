@@ -43,7 +43,6 @@ logger = logging.getLogger(__name__)
 CADUCA_FOTOGRAMA_S = 60.0
 MAX_JPEG = 400 * 1024
 LARGO_TITULO = 80
-TIPOS_EVENTO = ("tarea", "paso", "fotograma")
 _ID_TAREA = re.compile(r"nav-[0-9A-Za-z-]{1,40}")
 _CUA = "mcp__cua__"
 _SECRE = "mcp__secretaria__"

@@ -590,7 +590,7 @@ def test_conexiones_para_la_app_en_palabras_y_sin_accion(caja):
     ruta = caja.raiz / "conexiones.json"
     conexiones.anotar("gmail_upc", False, "401 invalid_grant", ruta=ruta)
     conexiones.anotar("calendar", False, CALENDAR_410, ruta=ruta)
-    conexiones.anotar("bark", True, ruta=ruta)
+    conexiones.anotar("cliproxy", True, ruta=ruta)
     codigo, cuerpo, _ = pedir(caja, "GET", "/api/conexiones")
     assert codigo == 200
     assert all("accion" not in c for c in cuerpo["conexiones"])
@@ -602,7 +602,7 @@ def test_conexiones_para_la_app_en_palabras_y_sin_accion(caja):
     assert por["calendar"]["mensaje"].startswith("Tu cuenta está bien; la secre no lee los cambios")
     assert por["calendar"]["conectar"] == "googlecalendar" and por["gmail_upc"]["detalle"]
     assert por["calendar"]["necesita_accion"] is False
-    assert por["bark"]["clase"] == "servicio" and por["bark"]["mensaje"] == "Conectada"
+    assert por["cliproxy"]["clase"] == "servicio" and por["cliproxy"]["mensaje"] == "Conectada"
 
 
 # --- lo de antes sigue igual ------------------------------------------------------------------

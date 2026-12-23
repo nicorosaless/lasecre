@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { ConexionApi } from "../../api/tipos";
-import { filasDisponibles, resultadoProbar, seConecto, urlVolver } from "../conexiones";
+import { filasDisponibles, resultadoProbar, urlVolver } from "../conexiones";
 
 const con = (o: Partial<ConexionApi>): ConexionApi => ({ nombre: "gmail_upc", servicio: "gmail", error: "", ok: true, ...o });
 
@@ -49,22 +49,6 @@ test("volver: en la app instalada, secre://conexiones; en Expo Go, el exp:// del
   assert.equal(urlVolver(true, "exp://100.64.0.26:8085"), "exp://100.64.0.26:8085/--/conexiones");
   assert.equal(urlVolver(true, "exp://100.64.0.26:8085/"), "exp://100.64.0.26:8085/--/conexiones");
   assert.equal(urlVolver(true, null), "secre://conexiones");
-});
-
-test("se conectó: volver a conectar, cuando sus ids ya no necesitan nada", () => {
-  const antes = [con({ ok: false, necesita_accion: true })];
-  assert.equal(seConecto(antes, [con({ ok: true, necesita_accion: false })], { ids: ["gmail_upc"] }), true);
-  assert.equal(seConecto(antes, antes, { ids: ["gmail_upc"] }), false);
-  // si el id desaparece de la lista, no se da por conectada
-  assert.equal(seConecto(antes, [], { ids: ["gmail_upc"] }), false);
-});
-
-test("se conectó: una cuenta nueva, cuando hay más cuentas bien de ese servicio que antes", () => {
-  const antes = [con({ nombre: "gmail_upc" })];
-  const despues = [con({ nombre: "gmail_upc" }), con({ nombre: "gmail_ana", cuenta: "ana@gmail.com" })];
-  assert.equal(seConecto(antes, despues, { servicio: "gmail" }), true);
-  assert.equal(seConecto(antes, antes, { servicio: "gmail" }), false);
-  assert.equal(seConecto([], [con({ nombre: "todoist", servicio: "todoist" })], { servicio: "todoist" }), true);
 });
 
 test("catálogo: «Añadir otra cuenta» solo si admite varias; si no, conectada y sin botón", () => {

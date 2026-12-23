@@ -79,8 +79,6 @@ Scripts de `scripts/`:
 - `testflight.py amigos <build> [qué probar]` pone el «qué probar», mete la build en el grupo
   externo «Amigos» (enlace público) y la manda a la revisión beta. Si falta el contacto, la deja
   en el grupo sin mandarla y sale con 4.
-- `icono.py` genera `assets/icono.png`: la cara de la secre sobre un fondo crema liso, de 1024 px, en
-  RGB y sin texto.
 
 `app.config.ts` toma el número de build de `NARU_BUILD`; si no lo hay, usa la hora actual. También
 declara `ITSAppUsesNonExemptEncryption: false`, así que la build no pide la pregunta de cifrado.

@@ -29,7 +29,6 @@ scripts/secre-cdp.mjs
 scripts/secre-conexiones
 scripts/secre-avisos-emparejar
 scripts/lasecre-exportar
-scripts/lasecre-renombrar.py
 scripts/lasecre-publicar
 scripts/lasecre-publicar-ota
 
@@ -54,7 +53,6 @@ tests/test_unidades_nucleo.py
 # (`CHAT_APP_SIN_TELEGRAM`). El bot de la instancia privada, su configuración y sus pruebas
 # de punta a punta se quedan en la instancia.
 !scripts/secre-e2e-telegram.py
-!scripts/vivo/**
 !config/profile-config.yaml
 !config/profile.env.template
 !config/profile-soul.md
@@ -63,6 +61,7 @@ tests/test_unidades_nucleo.py
 # Salen, apagados: una instancia nueva no los trae y `secre setup modulos`
 # no los activa sin `--acepto-riesgo` (aviso en `modulo.RIESGO_*`).
 scripts/install-whatsapp.sh
+scripts/whatsapp-adoptar.sh
 scripts/secre-whatsapp-vincular
 scripts/secre-whatsapp-nuevo.py
 scripts/secre-whatsapp-umbral.py
@@ -92,14 +91,9 @@ scripts/xorg-virtual-display-root.sh
 !tests/test_secrebench*.py
 !tests/test_bench_*.py
 !tests/test_benchmark*.py
-!tests/test_minibench.py
 !tests/test_evals_*.py
 !tests/test_evalkit_*.py
 !tests/test_admision_evals.py
-!tests/test_almas_estilo.py
-!tests/test_cata_*.py
-!tests/test_juez_cata.py
-!tests/test_plantillas_estilo.py
 !tests/test_repaso_evals.py
 !tests/test_rl_*.py
 !tests/test_correr_eval_*.py
@@ -120,8 +114,6 @@ scripts/xorg-virtual-display-root.sh
 !tests/test_repaso_script.py
 !tests/test_lazos_script.py
 !tests/test_sueno.py
-!tests/test_casos_lab.py
-!tests/test_casos_tarjetas.py
 !tests/test_correo_nuevo.py
 !tests/test_lanzar_hilo.py
 !tests/test_plugin_lanzamiento.py
@@ -151,8 +143,6 @@ scripts/xorg-virtual-display-root.sh
 # Tests de lo que se queda en la instancia y que el gate del árbol exportado no
 # puede correr: los casos, el laboratorio (`rl`, `evals`), el gate de CI y los
 # logs del proxy del autor, y sus descargas de música y vídeo.
-!tests/test_casos_lecciones.py
-!tests/test_casos_revision.py
 !tests/test_ci_gate.py
 !tests/test_cli_proxy_logs.py
 !tests/test_paridad_tokens.py
@@ -173,7 +163,6 @@ config/contrato-modelo/hermes-tools-nucleo.json
 config/avisos-reglas.ejemplo.toml
 # Tests de scripts, configuración y hooks que se quedan en la instancia.
 !tests/test_aviso_ligero.py
-!tests/test_bark_muestra.py
 !tests/test_eventos_bcn.py
 !tests/test_limpiar_eventos.py
 !tests/test_secre_aviso.py
@@ -189,11 +178,3 @@ config/avisos-reglas.ejemplo.toml
 lasecre/unidades.py
 tests/test_unidades.py
 tests/test_instalar_mac.py
-
-# --- El corte de la caja del autor (sábado 19 de diciembre de 2026, docs/lasecre/corte.md) -
-# scripts/corte-lasecre, config/instancia/ y la publicación privada ya son privados (no
-# están en la lista blanca). Su ensayo y sus tests nombran la caja: se quedan también.
-!pruebas/limpia/corte.sh
-!pruebas/limpia/corte-dentro.sh
-!pruebas/limpia/copia_caja.py
-!tests/test_corte_lasecre.py

@@ -14,6 +14,7 @@ import { useNav } from "../navegacion";
 import { useApariencia, useTema } from "../tema/apariencia";
 import { NOMBRE_MODO, ORDEN_MODOS } from "../tema/preferencia";
 import { ElegirColorSecre } from "./ColorSecre";
+import { luminancia } from "../tema/colorSecre";
 import { ACENTOS, FONDOS, ORDEN_ACENTOS, ORDEN_FONDOS, R, SOMBRA, type FondoId } from "../tema/tokens";
 import { F, hayLiquidGlass, Interruptor, Lista, Pulsable, SeccionH, Segmentado, Sep, Titulo, toque } from "../ui/base";
 import { Icono } from "../ui/Icono";
@@ -65,7 +66,6 @@ function Muestra({ f, ancho }: { f: FondoId; ancho: number }) {
 
 export function AparienciaPantalla() {
   const t = useTema();
-  const nav = useNav();
   const { fondo, setFondo, acento, setAcento, modo, setModo, secre } = useApariencia();
   const [dice, setDice] = useState<string | null>(null);
   return (
@@ -180,7 +180,7 @@ function FilaColores<Id extends string>({
               ) : null}
               {on ? (
                 <View style={{ position: "absolute" }}>
-                  <Icono n="ok" size={16} trazo={2.4} color={typeof m === "string" ? "#FFFFFF" : "#888888"} />
+                  <Icono n="ok" size={16} trazo={2.4} color={typeof m !== "string" ? "#888888" : luminancia(m) > 0.5 ? "#111112" : "#FFFFFF"} />
                 </View>
               ) : null}
             </View>

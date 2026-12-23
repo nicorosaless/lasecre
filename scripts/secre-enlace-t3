@@ -8,13 +8,12 @@ Escucha en 127.0.0.1:8649 (`SECRE_PUERTO_ENLACE`; el perfil de Hermes sale de
 `SECRE_PERFIL`, contrato v1, §1). Lee el hilo por el MCP de T3 con la credencial de
 la secre (solo lectura).
 
-También sirve los iconos de los avisos de Bark (plan-secre-bark, punto 2):
-`/iconos/<grupo>.png`, uno por grupo (`config/iconos-bark/`, los pinta
-`scripts/secre-iconos-bark.py`). El iPhone los pide por Tailscale la primera
+También sirve los iconos de los avisos:
+`/iconos/<grupo>.png`, uno por grupo (`config/iconos/`). El iPhone los pide por Tailscale la primera
 vez y los guarda; solo los seis nombres conocidos, nada más del disco.
 
 Y la página de cada aviso (`lasecre.pagina_aviso`): `/a/<short_id>`, lo que
-abre tocar una notificación de Bark, y `/a/` con los últimos avisos. La app
+abre tocar una notificación sin la app, y `/a/` con los últimos avisos. La app
 del iPhone (`ios/Avisos`) los lee en JSON de `/api/avisos`, con las
 respuestas de cada uno.
 
@@ -50,7 +49,7 @@ con `Authorization: Bearer <token>` (el de `avisos-clave`):
 
 - `POST /api/dispositivo`: registra su token APNs.
 - `POST /api/avisos/<short_id>/respuesta`: `resuelto` (lo resuelve solo en
-  local, nunca archiva ni toca Gmail, y lo quita de Bark y de la app),
+  local, nunca archiva ni toca Gmail, y lo quita de la app),
   `silenciar` (la regla que crearía `avisos_regla`, y lo resuelve) o
   `responder` (al historial). Idempotente por `uid`.
 - `GET /api/ajustes`: cómo llegan los avisos (`avisos.Ajustes.como_dict`:
@@ -202,7 +201,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # `SECRE_PUERTO_ENLACE` y `SECRE_PERFIL` cambian de instancia (contrato v1, §1).
 PUERTO = int(os.environ.get("SECRE_PUERTO_ENLACE") or 8649)
 # El logo del bot (su foto de Telegram), para el icono de las notificaciones
-# de Bark. Lo pide el iPhone por Tailscale.
+# de los avisos. Lo pide el iPhone por Tailscale.
 def _raiz_estado() -> Path:
     from lasecre.rutas import raiz_estado_instancia
 
@@ -211,7 +210,7 @@ def _raiz_estado() -> Path:
 
 LOGO = _raiz_estado() / "marca" / "logo.jpg"
 HILO = re.compile(r"^/h/(mcp:[0-9a-f-]{36}|[0-9a-f-]{36})/?$")
-ICONOS = Path(__file__).resolve().parents[1] / "config" / "iconos-bark"
+ICONOS = Path(__file__).resolve().parents[1] / "config" / "iconos"
 GRUPOS = ("caja", "correo", "agenda", "equnovo", "ci", "t3", "cuentas")
 ICONO = re.compile(r"^/iconos/(" + "|".join(GRUPOS) + r")\.png$")
 AVISO = re.compile(r"^/a/(?:ev_)?([a-z0-9]{8})/?$")
@@ -1559,7 +1558,7 @@ _ULTIMA_PRUEBA = [float("-inf")]
 
 
 def canal_de_prueba(raiz: Path, ajustes):
-    """La app por APNs y nada más: la prueba no va a Bark."""
+    """La app por APNs."""
     from lasecre import canales
 
     return canales.CanalApns(raiz, agrupar=ajustes.agrupar)
@@ -1570,7 +1569,6 @@ def probar(datos, raiz: Path, canal=None, ahora: datetime | None = None,
     """`POST /api/prueba`: un aviso de prueba del grupo, con el nivel que le
     tocaría ahora, solo por la app. No pasa por el `Libro`. `(código, JSON)`."""
     from lasecre import apns, avisos, canales, eventos, pushes
-    from lasecre import bark as barks
 
     if not isinstance(datos, dict):
         raise Invalido("el cuerpo es un objeto JSON")
@@ -1609,7 +1607,7 @@ def probar(datos, raiz: Path, canal=None, ahora: datetime | None = None,
             canal.enviar(push)
         except canales.SinConfigurar:
             return 409, {"ok": False, "error": "la app no está emparejada o no hay dispositivos"}
-        except barks.BarkError as fallo:
+        except canales.CanalError as fallo:
             print(f"api: la prueba no salió por APNs: {type(fallo).__name__}", file=sys.stderr)
             return 502, {"ok": False, "error": "APNs no ha aceptado el aviso de prueba"}
         interrupcion = apns.URGENCIAS.get(nivel, apns.URGENCIAS["active"])[0]
@@ -1654,19 +1652,13 @@ def resolver_local(libro, fila):
 
 
 def borrar_de_los_canales(fila, repartidor=None, raiz: Path | None = None) -> None:
-    """Quita el aviso ya resuelto de Bark y de la app (lo que hace
+    """Quita el aviso ya resuelto de la app (lo que hace
     `Repartidor.resolver` después del cambio en local). Puede tardar: el push
     de APNs es un subproceso. Los fallos van al log, sin secretos."""
-    from lasecre import avisos, canales
-    from lasecre import bark as barks
+    from lasecre import avisos
 
     try:
-        rep = repartidor or avisos.Repartidor(raiz)
-        rep._borrar(fila)
-        if fila.enviado and not isinstance(rep.bark, canales.CanalEnrutado):
-            app = rep._app()
-            if app.disponible:
-                app.borrar(fila.bark_id or barks.id_de(fila.clave))
+        (repartidor or avisos.Repartidor(raiz))._borrar(fila)
     except Exception as fallo:  # noqa: BLE001 — el aviso ya está resuelto en local
         print(f"api: no pude borrar el aviso de los canales: {type(fallo).__name__}",
               file=sys.stderr)
@@ -1676,7 +1668,7 @@ def responder(short_id: str, datos, raiz: Path, repartidor=None,
               en_fondo=None) -> tuple[int, dict]:
     """Lo que hace la caja con una respuesta de la app: `(código, JSON)`.
     `resuelto` y `silenciar` resuelven en local antes de contestar y quitan
-    el aviso de Bark y de la app después, con `en_fondo` (un hilo daemon): la
+    el aviso de la app después, con `en_fondo` (un hilo daemon): la
     app corta a los 12 s y el push de APNs puede tardar más."""
     from lasecre import eventos, reglas_avisos
 
@@ -1747,7 +1739,7 @@ def gestion(metodo: str, ruta: str, datos, raiz: Path, en_fondo=None,
     `lasecre.plazos_app`), con las mismas reglas que las herramientas de la secre:
 
     - `POST /api/avisos/<id>/accion` `{accion, uid?}`: `hecho`, `archivar` o `silenciar`,
-      solo si están en las `acciones` del aviso (409 si no). Lo quita de Bark y de la
+      solo si están en las `acciones` del aviso (409 si no). Lo quita de la
       app en segundo plano. `POST /api/avisos/<id>/deshacer` `{uid?}` lo vuelve a abrir
       (y quita la regla si se silenció).
     - `GET|PUT /api/bandeja/filtros`: `{orden, ocultos, personalizados, guardado}`.

@@ -1,12 +1,10 @@
-"""La página de un aviso: lo que abre tocar una notificación de Bark.
+"""La página de un aviso: lo que abre tocar una notificación de la app.
 
-Bark no sabe abrir un aviso concreto (sin `url` va a su lista; lo dice su
-`AppDelegate.handleNotification`), así que cada aviso tiene su página en
-`secre-enlace-t3` (solo tailnet): `/a/<short_id>`. Se lee el aviso entero y
+Cada aviso tiene su página en `secre-enlace-t3` (solo tailnet): `/a/<short_id>`. Se lee el aviso entero y
 desde ahí se va a la fuente o a la secre. `/a/` lista los últimos, también
 los viejos y los resueltos.
 
-El `contexto` del evento no sale nunca aquí, igual que en Bark.
+El `contexto` del evento no sale nunca aquí, igual que en la app.
 
 Gmail en el iPhone: `mail.google.com/...#inbox/<hilo>` abre la web móvil, que
 no entiende el `#inbox/<hilo>` (la «URL rara»). Por eso la `fuente` de un
@@ -27,7 +25,6 @@ import html
 import re
 from datetime import datetime, timezone
 from urllib.parse import quote, urlsplit
-from zoneinfo import ZoneInfo
 
 from lasecre import pushes
 from lasecre.instancia import zona_local

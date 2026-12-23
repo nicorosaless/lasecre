@@ -7,10 +7,10 @@ está abierta, los correos que ese login provoca no molestan:
 
 | Correo | Con espera abierta de ese servicio | Sin espera |
 |---|---|---|
-| Código de verificación | No se manda: el agente lo recoge por su vía | Bark `correo` con `copy`, `ttl=900`, sin archivar |
+| Código de verificación | No se manda: el agente lo recoge por su vía | Al grupo `correo` con `copy`, `ttl=900`, sin archivar |
 | «Nuevo inicio de sesión» | No se manda | Suena, también de noche: nadie lo esperaba |
 
-Lo aplica `avisos.Repartidor.emitir` (plan-secre-bark, punto 7).
+Lo aplica `avisos.Repartidor.emitir`.
 
 El registro es `<raíz de estado>/esperas.json` (0600, bajo `flock`): una lista
 de `{servicio, hasta}`, y `origen` si lo dan. Nada más: ni códigos ni

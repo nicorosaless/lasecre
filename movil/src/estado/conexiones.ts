@@ -33,7 +33,6 @@ const SERVICIOS: Record<string, Ficha> = {
   telegram: { nombre: "Telegram", clase: "app", marca: { tipo: "logo", slug: "telegram" } },
   t3: { nombre: "T3 Code", clase: "mcp", marca: { tipo: "icono", n: "term" } },
   proxy_modelos: { nombre: "Proxy de modelos", clase: "servicio", marca: { tipo: "icono", n: "srv" } },
-  bark: { nombre: "Avisos push", clase: "servicio", marca: { tipo: "icono", n: "bell" } },
   enlace: { nombre: "Enlace con el móvil", clase: "servicio", marca: { tipo: "icono", n: "movil" } },
   antigravity: { nombre: "Antigravity", clase: "servicio", marca: { tipo: "icono", n: "flash" } },
   respaldo: { nombre: "Copia de seguridad", clase: "servicio", marca: { tipo: "icono", n: "shield" } },
@@ -54,11 +53,9 @@ const IDS: Record<string, { servicio: string; cuenta?: string }> = {
   atenea: { servicio: "atenea" },
   t3_mcp: { servicio: "t3" },
   cliproxy: { servicio: "proxy_modelos" },
-  bark: { servicio: "bark" },
   enlace_t3: { servicio: "enlace" },
   antigravity: { servicio: "antigravity" },
 };
-export const IDS_CONOCIDOS = Object.keys(IDS);
 
 /** Mismo texto que `lasecre/conexiones.py` (MENSAJE_APP), para un enlace viejo. */
 const MENSAJE: Record<string, [string, boolean]> = {
@@ -390,20 +387,4 @@ export function resultadoProbar(r: readonly Probado[]): { ok: boolean; texto: st
 export function urlVolver(expoGo: boolean, urlProyecto: string | null | undefined): string {
   if (expoGo && urlProyecto && /^exp:\/\//.test(urlProyecto)) return `${urlProyecto.replace(/\/+$/, "")}/--/conexiones`;
   return "secre://conexiones";
-}
-
-const servicioDe = (c: ConexionApi) => c.servicio || IDS[c.nombre.toLowerCase()]?.servicio || c.nombre;
-
-/**
- * Si de verdad quedó conectada al volver: con `ids` (volver a conectar), todas ya sin nada que
- * hacer; con `servicio` (una cuenta nueva), más cuentas bien de ese servicio que antes.
- */
-export function seConecto(antes: readonly ConexionApi[], despues: readonly ConexionApi[], objetivo: { ids?: readonly string[]; servicio?: string }): boolean {
-  if (objetivo.ids?.length) {
-    const filas = objetivo.ids.map((id) => despues.find((c) => c.nombre === id));
-    return filas.every((c) => !!c && !necesitaAccion(c));
-  }
-  if (!objetivo.servicio) return false;
-  const bien = (l: readonly ConexionApi[]) => l.filter((c) => servicioDe(c) === objetivo.servicio && c.ok && !necesitaAccion(c)).length;
-  return bien(despues) > bien(antes);
 }

@@ -1,4 +1,4 @@
-"""Un solo formato de evento para todo lo que avisa a la persona (plan-secre-bark, punto 8).
+"""Un solo formato de evento para todo lo que avisa a la persona.
 
 Todo productor (el cron del correo, `secre-aviso` de otros agentes,
 `secre-hilos-t3`, CI, los crons de la secre) emite un `Evento` y nunca elige
@@ -24,7 +24,7 @@ Lo que no se guarda nunca:
 - un código dentro del texto: se tacha (`sin_codigos`) antes de escribir.
 
 El `contexto` se guarda (vive en el Ubuntu, 0600) pero nunca sale de aquí: el
-repartidor no lo manda a Bark.
+repartidor no lo manda.
 
 Solo biblioteca estándar; sin red.
 """
@@ -43,7 +43,6 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator
-from zoneinfo import ZoneInfo
 
 from lasecre import similitud
 from lasecre.instancia import zona_local
@@ -204,8 +203,8 @@ class Fila:
     ultima: datetime
     firma: str
     bark_id: str = ""
-    pendiente: bool = False   # Bark falló y espera reintento
-    enviado: bool = False     # salió alguna vez por Bark
+    pendiente: bool = False   # falló y espera reintento
+    enviado: bool = False     # salió alguna vez a la app
 
     def linea(self) -> str:
         """Una línea para el turno de la secre: «[ci] CI rojo en main ×3 (ev_x)»."""
@@ -363,7 +362,7 @@ def _campo(cosa, nombre: str, defecto=None):
 
 # --- muestras y pruebas ------------------------------------------------------------
 
-# Avisos de demostración (`scripts/secre-bark-muestra.py`) y de prueba: no son de la persona.
+# Avisos de demostración y de prueba: no son de la persona.
 PREFIJOS_PRUEBA = ("muestra:", "prueba:")
 _PRUEBA_SEGMENTO = re.compile(r"(?:^|:)\s*(?:prueba|muestra)\s*(?::|$)")
 _PRUEBA_COLA = re.compile(r"-(?:prueba|muestra)$")
@@ -478,7 +477,7 @@ HORAS_INFORMATIVO = 24  # la regla de siempre (`lasecre.informativos.CADUCA`)
 # Los motivos que son caducidad (`contexto["cierre"] = "caducado"`); los demás
 # (`muestra`, `resuelto-por-aviso`, `resuelto-huerfano`, `respondido`…) van tal cual.
 MOTIVOS_CADUCIDAD = ("informativo", "telemetria", "pasivo", "ci-correo", "viejo")
-_CAMPOS_CIERRE = ("cierre", "caducado", "cerrado_en")
+_CAMPOS_CIERRE = ("cierre", "caducado", "cerrado_en", "ultima_abierto")
 # Lo que decide la secre sobre un aviso (contrato de la app §1.1): sobrevive a que
 # el productor lo repita con un `contexto` nuevo. Lo cambia `Libro.anotar`.
 CAMPOS_SECRE = ("tema", "importante", "motivo")
@@ -761,7 +760,7 @@ class Libro:
         return [_fila(f) for f in filas]
 
     def pendientes(self, desde: datetime) -> list[Fila]:
-        """Los que esperan reintento de Bark, de `desde` en adelante."""
+        """Los que esperan reintento de la app, de `desde` en adelante."""
         with self._db() as db:
             filas = db.execute(f"SELECT {_CAMPOS} FROM eventos WHERE pendiente = 1 AND ultima >= ? "
                                "ORDER BY ultima", (desde.isoformat(),)).fetchall()
@@ -850,23 +849,12 @@ class Libro:
         """Cierra lo que caduca (`motivo_caducidad`). Idempotente. Devuelve
         `{"caducados": n, "por_motivo": {motivo: n}, "claves": [...]}`.
 
-        Solo el libro: quien lo llame y quiera borrar la notificación de Bark
+        Solo el libro: quien lo llame y quiera borrar la notificación
         de cada una la tiene en `claves`."""
         ahora = ahora or datetime.now(timezone.utc)
         plan = self.plan_caducidad(ahora, dias_fresco, horas_pasivo)
         self.aplicar_cierres(plan, ahora)
         return resumen_de(plan) | {"caducados": len(plan)}
-
-    def resolver_por_hilo(self, gmail_hilo: str, motivo: str = "respondido",
-                          ahora: datetime | None = None) -> int:
-        """Resuelve los avisos abiertos del hilo de Gmail (clave `gmail:<hilo>`
-        o `contexto["gmail_hilo"]`): la persona contestó o se cerró su lazo."""
-        hilo = (gmail_hilo or "").strip()
-        if not hilo:
-            return 0
-        filas = [f for f in self.abiertos()
-                 if f.clave == f"gmail:{hilo}" or (f.contexto or {}).get("gmail_hilo") == hilo]
-        return self.aplicar_cierres([(f, motivo) for f in filas], ahora)
 
     def plan_limpieza(self, ahora: datetime | None = None, dias_fresco: int = DIAS_FRESCO,
                       horas_pasivo: int = HORAS_PASIVO) -> list[tuple[Fila, str]]:
@@ -944,7 +932,8 @@ class Libro:
 
     def reabrir(self, short_id: str) -> Fila | None:
         """Vuelve a abrir un aviso (el «Deshacer» de la app y de la secre) y quita
-        el motivo de cierre del `contexto`. None si no existe."""
+        el motivo de cierre del `contexto`. Vuelve con la fecha que tenía
+        (`ultima_abierto`): no es un aviso nuevo. None si no existe."""
         short_id = (short_id or "").removeprefix("ev_").strip().lower()
         with self._db() as db:
             crudo = db.execute("SELECT contexto FROM eventos WHERE short_id = ?",
@@ -955,10 +944,12 @@ class Libro:
                 ctx = json.loads(crudo[0] or "{}")
             except ValueError:
                 ctx = {}
-            ctx = {k: v for k, v in (ctx if isinstance(ctx, dict) else {}).items()
-                   if k not in _CAMPOS_CIERRE}
-            db.execute("UPDATE eventos SET estado = 'abierto', contexto = ? WHERE short_id = ?",
-                       (json.dumps(ctx, ensure_ascii=False), short_id))
+            ctx = ctx if isinstance(ctx, dict) else {}
+            era = _fecha(ctx.get("ultima_abierto"))
+            ctx = {k: v for k, v in ctx.items() if k not in _CAMPOS_CIERRE}
+            db.execute("UPDATE eventos SET estado = 'abierto', contexto = ?, ultima = COALESCE(?, ultima) "
+                       "WHERE short_id = ?",
+                       (json.dumps(ctx, ensure_ascii=False), era.isoformat() if era else None, short_id))
         return self.buscar(short_id)
 
     def anotar(self, short_id: str, **campos) -> Fila | None:

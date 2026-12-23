@@ -169,12 +169,6 @@ class CuaDriver:
             )
         self._exigir("press_key", respuesta)
 
-    def teclear_y_entrar(self, ventana: Ventana, texto: str) -> None:
-        """El gesto completo del 2FA: traer al frente, escribir, Enter."""
-        self.enfocar(ventana)
-        self.teclear(ventana, texto)
-        self.pulsar(ventana, "Return")
-
     def campos(self, ventana: Ventana) -> list[str]:
         """Etiquetas de los campos de texto de la página. Nunca sus valores."""
         respuesta = self.llamar("get_window_state", dict(ventana.destino, max_elements=400))

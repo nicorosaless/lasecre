@@ -6,7 +6,7 @@ import type { Necesidad, Tarea } from "../../datos/navegador";
 import { idAprobacion, segundosRestantes, useAhoraDeshacer, useAprobaciones, VENTANA_DESHACER_MS } from "../../estado/chat";
 import { useNav } from "../../navegacion";
 import { useTema } from "../../tema/apariencia";
-import { R, SOMBRA } from "../../tema/tokens";
+import { SOMBRA } from "../../tema/tokens";
 import { Baldosa, Boton, Cristal, F, toque, Pulsable } from "../../ui/base";
 import { Icono } from "../../ui/Icono";
 import { EnlaceTarea, ETIQUETA_NECESIDAD, PiezaNecesidad } from "./Necesidades";

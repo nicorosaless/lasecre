@@ -1,4 +1,4 @@
-"""De lo que dicen los productores a eventos (plan-secre-bark, punto 8).
+"""De lo que dicen los productores a eventos.
 
 Los productores siguen hablando como antes (una línea marcada del cron del
 correo, un `secre-aviso <tema>` de otro agente, un correo de GitHub
@@ -385,19 +385,19 @@ def _sin_emoji(texto: str) -> str:
     return _sin_emoji_inicial(texto)
 
 
-def evento_de_aviso(tema: Tema, texto: str, *, tipo: str | None = None, bark: bool = False,
+def evento_de_aviso(tema: Tema, texto: str, *, tipo: str | None = None,
                     clave: str | None = None, origen: str | None = None,
                     grupo: str | None = None, urgencia: str | None = None,
                     url: str | None = None, suena: bool | None = None,
                     clase: str | None = None, botones=()) -> Evento:
     """El evento de un `secre-aviso <tema>`: la primera línea es el título; el
-    resto, el detalle. `--bark` era «urgente»: `alta`. `--no-suena`: `baja`.
+    resto, el detalle. `--no-suena`: `baja`.
     El proyecto de un agente (`trabajo`, `informe`) va al grupo de proyectos ("equnovo")."""
     primera, _, resto = (texto or "").strip().partition("\n")
     grupo = grupo or (CLASE_A_GRUPO.get(clase or "") if clase else None) \
         or avisos.GRUPO_DE_TEMA[tema]
     if urgencia is None:
-        urgencia = "alta" if bark else ("baja" if suena is False else "normal")
+        urgencia = "baja" if suena is False else "normal"
     enlace = url or next((b.url for b in botones or () if getattr(b, "url", "")), "") \
         or (_URL.search(texto).group(0).rstrip(".,;:!?»") if _URL.search(texto) else "")
     detalle = resto.strip()

@@ -8,9 +8,8 @@ va la mitad de la caja que no necesita nada fuera de la biblioteca estándar:
   `secreavisos://emparejar?…` que la secre manda por Telegram;
 - el **registro de dispositivos** (`dispositivos-avisos.json`), uno por token
   APNs, que se quita solo cuando APNs dice que ya no existe (410);
-- el **texto en claro** y la notificación que lo envuelve, sacados del mismo
-  push de Bark (`lasecre.pushes.push`) sin su línea de enlaces «Abrir en
-  …» · «Hablar con la secre», recortados para que lo cifrado quepa en los
+- el **texto en claro** y la notificación que lo envuelve, sacados del
+  aviso (`lasecre.pushes.push`), recortados para que lo cifrado quepa en los
   4096 bytes de APNs;
 - el push de fondo que **borra** un aviso resuelto.
 
@@ -58,7 +57,7 @@ CADUCADO = ("Unregistered",)
 FICHERO_DISPOSITIVOS = "dispositivos-avisos.json"
 _APNS_HEX = re.compile(r"\A[0-9a-fA-F]{32,200}\Z")
 
-# `level` de Bark → (`interruption-level`, `sound`, `relevance-score`, urgencia).
+# `level` de la app → (`interruption-level`, `sound`, `relevance-score`, urgencia).
 URGENCIAS = {
     "passive": ("passive", None, 0.2, "baja"),
     "active": ("active", "default", 0.5, "normal"),
@@ -76,7 +75,7 @@ class ApnsError(RuntimeError):
 
 
 def _casa() -> Path:
-    from lasecre.bark import casa
+    from lasecre.util.fs import casa
 
     return casa()
 
@@ -283,15 +282,14 @@ def hilo(grupo: str, agrupar: str = "todo") -> str:
 
 def texto_claro(push: Mapping, *, fuente: Mapping | None = None,
                 ahora: datetime | None = None) -> dict:
-    """Lo que va cifrado, del push de Bark (`pushes.push`). Sin recortar.
-    `cuerpo` es su `markdown` sin la línea de enlaces de Bark
-    (`pushes.sin_enlaces`); si no queda nada, el título."""
+    """Lo que va cifrado, del push de la app (`pushes.push`). Sin recortar.
+    `cuerpo` es su `markdown`; si no hay, el título."""
     from lasecre import pushes
 
     nivel = str(push.get("level") or "active")
     grupo = str(push.get("group") or "")
     titulo = str(push.get("title") or "")
-    cuerpo = pushes.sin_enlaces(str(push.get("markdown") or push.get("body") or ""))
+    cuerpo = str(push.get("markdown") or push.get("body") or "").strip()
     return {
         "v": VERSION, "id": str(push.get("aviso") or ""), "colapso": str(push.get("id") or ""),
         "grupo": grupo, "nombre_grupo": pushes.SUBTITULOS.get(grupo, grupo),

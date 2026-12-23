@@ -91,10 +91,6 @@ class Cambio:
     caduca: datetime
     deshecho: datetime | None = None
 
-    @property
-    def deshacible(self) -> bool:
-        return self.inversa is not None and self.deshecho is None
-
     def como_sse(self) -> dict:
         """Los datos del evento `cambio` del SSE."""
         return {"id": self.id, "que": self.que, "texto": self.texto,

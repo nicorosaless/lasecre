@@ -160,7 +160,7 @@ def _codigo_fuera_de_contexto(texto: str) -> str | None:
 def revisar(burbujas: list[str], *, buenos_dias: bool = False, aviso: bool = False) -> list[Fallo]:
     """Fallos de estilo de una respuesta ya partida en burbujas.
 
-    `aviso=True` para lo que no es conversación (Bark, tarjetas, crons): ahí
+    `aviso=True` para lo que no es conversación (avisos, tarjetas, crons): ahí
     ningún mensaje empieza por emoji. En la conversación vale uno."""
     burbujas = [b for b in burbujas if isinstance(b, str) and b.strip()]
     fallos: list[Fallo] = []
@@ -334,7 +334,7 @@ def piezas_reales(fuentes: tuple[str, ...], desde: float, *, state_db: str | Pat
 
 
 def piezas_jsonl(ruta: str | Path) -> list[dict]:
-    """Las muestras de `evals/estilo/muestra.py`: todo lo que no es conversación es un aviso."""
+    """Un JSONL de muestras: todo lo que no es conversación es un aviso."""
     piezas = []
     for linea in Path(ruta).read_text(encoding="utf-8").splitlines():
         if not linea.strip():
@@ -380,7 +380,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tarjetas-db", default=str(ESTADO / "tarjetas.sqlite3"))
     p.add_argument("--fuentes", default="telegram",
                    help=f"separadas por comas, de {','.join(FUENTES)}")
-    p.add_argument("--jsonl", help="muestras de evals/estilo/muestra.py en vez de lo real")
+    p.add_argument("--jsonl", help="un JSONL de muestras en vez de lo real")
     p.add_argument("--dias", type=float, default=7)
     p.add_argument("--json", action="store_true")
     p.add_argument("--ejemplos", type=int, default=2, help="ejemplos por regla")

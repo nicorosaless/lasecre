@@ -41,18 +41,6 @@ def test_una_url_o_un_correo_no_son_palabras_raras():
         "mira github.com/marta-portatil y escríbele a ana@upc.edu sobre la práctica") == []
 
 
-@pytest.mark.parametrize("texto,accion", [
-    ("manda el correo a bernal", True),
-    ("Borra el evento de mañana", True),
-    ("apunta comprar leche", True),
-    ("lanza un hilo para arreglar el login", True),
-    ("¿qué tengo mañana?", False),
-    ("cómo va el hilo de sbc", False),
-])
-def test_parece_accion(texto, accion):
-    assert transcripcion.parece_accion(texto) is accion
-
-
 def test_el_transcrito_sale_del_mensaje_que_monta_hermes():
     assert transcripcion.transcrito('"apunta comprar leche"') == "apunta comprar leche"
     assert transcripcion.transcrito('"uno"\n\n"dos"') == "uno dos"

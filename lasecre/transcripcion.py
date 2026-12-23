@@ -54,15 +54,6 @@ the of to and in is it on at by be we he an or as my me up do go so if no
 _RESPUESTAS = {"sí", "si", "no", "vale", "ok", "okay", "venga", "dale", "claro", "perfecto",
                "hazlo", "adelante", "genial", "correcto", "exacto", "nop", "nope", "nada", "gracias"}
 
-_VERBOS_DE_ACCION = (
-    "manda", "mándale", "mándame", "envía", "envia", "enviale", "envíale", "escribe", "escríbele",
-    "contesta", "responde", "borra", "elimina", "quita", "cancela", "apunta", "añade", "anade",
-    "crea", "pon", "ponme", "agenda", "programa", "mueve", "cambia", "reserva", "compra", "paga",
-    "invita", "sube", "lanza", "archiva", "marca", "acepta", "rechaza", "confirma", "recuérdame",
-    "recuerdame", "avísame", "avisame", "llama", "descarga", "guarda", "olvida",
-)
-
-
 def transcrito(mensaje: str) -> str | None:
     """El texto de las notas de voz de un mensaje de Hermes, o None si no lo es."""
     lineas = [l.strip() for l in (mensaje or "").split("\n\n") if l.strip()]
@@ -90,12 +81,6 @@ def motivos_de_duda(texto: str) -> list[str]:
            for i in range(max(1, len(trozo) - VENTANA_TROZOS + 1))):
         motivos.append("palabras partidas")
     return motivos
-
-
-def parece_accion(texto: str) -> bool:
-    """¿Pide hacer algo (mandar, borrar, apuntar…) en vez de preguntar?"""
-    palabras = [p.lower() for p in _PALABRA.findall(texto or "")]
-    return any(p in _VERBOS_DE_ACCION for p in palabras[:6])
 
 
 def contexto(mensaje: str) -> str | None:

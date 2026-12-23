@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { AvisoApi } from "../../api/tipos";
-import { avisoAEntrada, categoriaAviso, chipsBandeja, filtrarAvisos, mensajeParaNaru, textoPlano } from "../adaptar";
+import { avisoAEntrada, categoriaAviso, mensajeParaNaru, textoPlano } from "../adaptar";
 
 /** Jueves 10 de diciembre de 2026, 18:30 hora local. */
 const AHORA = new Date(2026, 11, 10, 18, 30);
@@ -40,19 +40,6 @@ test("categoriaAviso: los grupos reales en cinco categorías", () => {
     "proyectos",
     "otros",
   ]);
-});
-
-test("chipsBandeja: Todo, Para ti y solo las categorías que tienen algo", () => {
-  const lista = [aviso({ id: "1" }), aviso({ id: "2", grupo: "correo" }), aviso({ id: "3", grupo: "ci" })];
-  assert.deepEqual(chipsBandeja(lista), [
-    { clave: "todo", etiqueta: "Todo", cuenta: 3 },
-    { clave: "para_ti", etiqueta: "Para ti", cuenta: 1 },
-    { clave: "sistema", etiqueta: "Sistema", cuenta: 2 },
-    { clave: "correo", etiqueta: "Correo", cuenta: 1 },
-  ]);
-  assert.deepEqual(filtrarAvisos(lista, "para_ti").map((a) => a.id), ["2"]);
-  assert.deepEqual(filtrarAvisos(lista, "sistema").map((a) => a.id), ["1", "3"]);
-  assert.equal(filtrarAvisos(lista, "todo").length, 3);
 });
 
 test("avisoAEntrada: repetidos con su cuenta; ilustración por grupo; nunca Markdown", () => {

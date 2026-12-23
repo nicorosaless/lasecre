@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from tests import privado
 
+from lasecre.util.lectura import es_funcion_de_lectura
 from lasecre import avisos, eventos
 from lasecre_upc import vigilante_raco as vr
 
@@ -479,7 +480,7 @@ def test_leer_atenea_solo_pide_estado_de_lo_que_aun_no_ha_vencido():
     entregas = vr.leer_atenea(api, _h("2026-12-01T10:20:00"))
     assert entregas[0].entregada is True
     assert api.llamadas.count("mod_assign_get_submission_status") == 1
-    assert all(vr.atenea_es_lectura(f) for f in api.llamadas)
+    assert all(es_funcion_de_lectura(f) for f in api.llamadas)
 
 
 def test_leer_atenea_clave_invalida_es_sin_sesion():

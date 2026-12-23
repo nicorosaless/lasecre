@@ -59,67 +59,6 @@ def punto_de_decision(control):
     )
 
 
-class Recorrido:
-    """Cursor efímero sobre una rutina de consulta validada por el llamante.
-
-    El entorno delimita las acciones sin efectos externos y el ámbito de usuario.
-    Si hay varias reparaciones posibles, el modelo vuelve a observar la pantalla.
-    """
-
-    def __init__(self, pasos):
-        self.pasos = pasos
-        self.indice = 0
-        self.cambios = []
-        self.motivo = ""
-        self.automaticos = 0
-
-    def avanzar(self, vista, leer, actuar):
-        self.motivo = ""
-        while self.indice < len(self.pasos):
-            p = self.pasos[self.indice]
-            if "local" in p:
-                valor = leer(p["local"])
-                if not valor:
-                    self.motivo = "lectura ausente"
-                    break
-                if valor != p["lectura"]:
-                    self.cambios.append(self.indice)
-            else:
-                if not vista or vista.get("error") or vista.get("fin"):
-                    self.motivo = "sin pantalla activa"
-                    break
-                control = recuperar(vista, p)
-                if not control:
-                    self.motivo = "control distinto o ambiguo"
-                    break
-                if (
-                    vista.get("modal")
-                    and not control.startswith("button ")
-                    or punto_de_decision(control)
-                ):
-                    self.motivo = "revisar opciones actuales"
-                    break
-                nueva = actuar(control, p["texto"])
-                if not nueva or nueva.get("error") or nueva == vista:
-                    self.motivo = "efecto sin verificar"
-                    break
-                vista = nueva
-            self.indice += 1
-            self.automaticos += 1
-        return vista
-
-    def enlazar(self, antes, control, texto):
-        """Reanudar solo si el modelo eligió explícitamente el mismo paso."""
-        if self.indice >= len(self.pasos):
-            return False
-        p = self.pasos[self.indice]
-        if "local" in p or texto != p["texto"] or control != recuperar(antes, p):
-            self.indice = len(self.pasos)
-            return False
-        self.indice += 1
-        return True
-
-
 def almacen_rutina(raiz, usuario: str, encargo: str):
     """Clave privada de una rutina en la raíz de estado del perfil activo.
 
@@ -133,47 +72,6 @@ def almacen_rutina(raiz, usuario: str, encargo: str):
         raise ValueError("Se necesita un usuario y un encargo")
     datos = json.dumps([usuario, encargo], ensure_ascii=False).encode()
     return Path(raiz) / "recorridos" / (hashlib.sha256(datos).hexdigest() + ".json")
-
-
-class VistaCompacta:
-    """Diferencias por referencia estable durante una misma conversación."""
-
-    def __init__(self):
-        self.anterior = {}
-        self.contexto = None
-
-    def reducir(self, observacion, modal=False, completa=False):
-        actual = {}
-        for linea in observacion.get("controles", "").splitlines():
-            numero, separador, texto = linea.partition(" ")
-            if not separador or not re.fullmatch(r"#\d+", numero) or numero in actual:
-                self.contexto = None
-                return observacion
-            actual[numero] = texto
-        contexto = (observacion.get("pagina"), modal)
-        resultado = {k: v for k, v in observacion.items() if v}
-        if (
-            not completa
-            and not observacion.get("error")
-            and not observacion.get("fin")
-            and self.contexto == contexto
-            and actual
-            and self.anterior
-        ):
-            cambios = [
-                f"{i} {t}" for i, t in actual.items() if self.anterior.get(i) != t
-            ]
-            bajas = [i for i in self.anterior if i not in actual]
-            delta = "\n".join(cambios)
-            nota = "Solo cambios. Las demás referencias siguen vigentes. 'ver' devuelve todo."
-            if bajas:
-                nota += " Retiradas: " + " ".join(bajas)
-            if len(delta) + len(nota) + 30 < len(observacion["controles"]):
-                resultado["controles"] = delta
-                resultado["vista"] = nota
-        self.anterior = actual
-        self.contexto = contexto
-        return resultado
 
 
 def documentos_lote(inventario, autorizados, limite=8):

@@ -59,7 +59,6 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterator, Protocol
-from zoneinfo import ZoneInfo
 
 from lasecre import cuentas
 from lasecre.cuentas import etiqueta as _etiqueta_cuenta

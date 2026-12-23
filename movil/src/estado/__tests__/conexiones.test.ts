@@ -3,8 +3,7 @@ import { filasDisponibles, trasVolver, textoErrorConectar } from "../conexiones"
 import { test } from "node:test";
 
 import type { ConexionApi } from "../../api/tipos";
-import { LOGOS } from "../../ui/logos";
-import { colorLogo, fichaServicio, filasConexiones, IDS_CONOCIDOS, type FilaConexion } from "../conexiones";
+import { colorLogo, filasConexiones, type FilaConexion } from "../conexiones";
 
 /** Jueves 10 de diciembre de 2026, 18:30 hora local. */
 const AHORA = new Date(2026, 11, 10, 18, 30);
@@ -18,16 +17,7 @@ const nueva = (o: Partial<ConexionApi>): ConexionApi =>
   vieja({ nombre_visible: "Gmail", servicio: "gmail", cuenta: null, clase: "app", mensaje: "Conectada", necesita_accion: false, ...o });
 
 const todas = (r: { apps: FilaConexion[]; servicios: FilaConexion[] }) => [...r.apps, ...r.servicios];
-const IDS_REALES = ["antigravity", "atenea", "bark", "calendar", "cliproxy", "enlace_t3", "gmail_google", "gmail_upc", "raco_api", "raco_web", "t3_mcp", "telegram", "todoist", "whatsapp"];
-
-test("cada id real conocido tiene nombre humano y clase, también con un enlace viejo", () => {
-  for (const id of IDS_REALES) assert.ok(IDS_CONOCIDOS.includes(id), id);
-  const r = filasConexiones(IDS_REALES.map((nombre) => vieja({ nombre, ultimo_ok: iso(10, 18) })), AHORA);
-  for (const f of todas(r)) {
-    assert.ok(f.titulo && !f.titulo.includes("_"), f.titulo);
-    assert.ok(["app", "servicio", "mcp"].includes(f.clase), f.titulo);
-  }
-});
+const IDS_REALES = ["antigravity", "atenea", "calendar", "cliproxy", "enlace_t3", "gmail_google", "gmail_upc", "raco_api", "raco_web", "t3_mcp", "telegram", "todoist", "whatsapp"];
 
 test("ningún id crudo llega a la UI", () => {
   const r = filasConexiones([...IDS_REALES, "algo_nuevo"].map((nombre) => vieja({ nombre })), AHORA);
@@ -55,7 +45,7 @@ test("Aplicaciones con logo; lo de tu ordenador con icono", () => {
   const r = filasConexiones(IDS_REALES.map((nombre) => vieja({ nombre })), AHORA);
   assert.deepEqual(r.apps.map((f) => f.titulo).sort(), ["Gmail", "Gmail · Google", "Google Calendar", "Telegram", "Todoist", "WhatsApp"]);
   // lo de un módulo con un enlace viejo: sin nombre del ordenador, su id en palabras y un enchufe
-  assert.deepEqual(r.servicios.map((f) => f.titulo).sort(), ["Antigravity", "Atenea", "Avisos push", "Enlace con el móvil", "Proxy de modelos", "Raco api", "T3 Code"]);
+  assert.deepEqual(r.servicios.map((f) => f.titulo).sort(), ["Antigravity", "Atenea", "Enlace con el móvil", "Proxy de modelos", "Raco api", "T3 Code"]);
   for (const f of r.servicios) assert.equal(f.marca.tipo, "icono", f.titulo);
   const por = Object.fromEntries(r.apps.map((f) => [f.titulo, f.marca]));
   assert.deepEqual(por["Gmail"], { tipo: "logo", slug: "gmail" });
@@ -66,13 +56,6 @@ test("lo de un módulo sale con el nombre y la clase que manda el ordenador", ()
   const [m] = filasConexiones([nueva({ nombre: "campus_web", nombre_visible: "Campus virtual", servicio: "campus", clase: "app" })], AHORA).apps;
   assert.equal(m!.titulo, "Campus virtual");
   assert.equal(m!.clase, "app");
-});
-
-test("cada logo del catálogo existe en logos.ts", () => {
-  for (const id of IDS_CONOCIDOS) {
-    const m = fichaServicio(id).marca;
-    if (m.tipo === "logo") assert.ok(m.slug in LOGOS, m.slug);
-  }
 });
 
 test("raco_api y raco_web son una sola fila: El Racó, con el peor estado", () => {

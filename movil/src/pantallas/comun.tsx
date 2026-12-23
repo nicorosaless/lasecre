@@ -1,5 +1,5 @@
 import { useCallback, useState, type ReactNode } from "react";
-import { FlatList, Pressable, RefreshControl, ScrollView, Text, View, type ListRenderItem } from "react-native";
+import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CabeceraEmpujada } from "../cromo/Cabecera";
@@ -34,50 +34,6 @@ export function PaginaPestana({ children, encima, alRecargar }: { children: Reac
       >
         {children}
       </ScrollView>
-      <VeloAbajo alto={112} opaco={CROMO.tabsAbajo} />
-      {encima}
-    </View>
-  );
-}
-
-/**
- * `PaginaPestana` virtualizada (FlatList) para listas largas: la Bandeja real llega con ~100 avisos.
- * Mismos márgenes, velo y «tirar para recargar». `fila` y `clave` deben ser estables (useCallback).
- */
-export function PaginaLista<T>({
-  datos,
-  clave,
-  fila,
-  cabecera,
-  vacio,
-  alRecargar,
-  encima,
-}: {
-  datos: readonly T[];
-  clave: (item: T) => string;
-  fila: ListRenderItem<T>;
-  cabecera?: ReactNode;
-  vacio?: ReactNode;
-  alRecargar?: () => Promise<void>;
-  encima?: ReactNode;
-}) {
-  const ins = useSafeAreaInsets();
-  const refresco = useTirarParaRecargar(alRecargar, ins.top + CROMO.cabecera);
-  return (
-    <View style={{ flex: 1 }}>
-      <FlatList
-        data={datos}
-        keyExtractor={clave}
-        renderItem={fila}
-        ListHeaderComponent={<>{cabecera}</>}
-        ListEmptyComponent={vacio ? <>{vacio}</> : undefined}
-        refreshControl={refresco}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingTop: ins.top + CROMO.cabecera, paddingBottom: 130, paddingHorizontal: 16 }}
-        initialNumToRender={12}
-        maxToRenderPerBatch={10}
-        windowSize={7}
-      />
       <VeloAbajo alto={112} opaco={CROMO.tabsAbajo} />
       {encima}
     </View>

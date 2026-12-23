@@ -7,7 +7,6 @@ from datetime import date, datetime, time
 import time as reloj
 import json
 import subprocess
-from zoneinfo import ZoneInfo
 
 from lasecre.composio import en_paralelo
 from lasecre.instancia import zona_local

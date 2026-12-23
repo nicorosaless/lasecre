@@ -65,6 +65,54 @@ def test_un_plazo_lleva_fuente_y_si_no_la_tiene_no_hay_vence(caja):
     assert avisos[sin.short_id]["vence"] is None
 
 
+@pytest.mark.parametrize("titulo, de", [
+    ("Confirma la reserva. ¿Vas a venir?", "Reservas <no-reply@example.com>"),       # no lo lee nadie
+    ("¿Quieres ampliar el plan?", "Nube <notifications@nube.example>"),
+    ("Sube el interés de tu saldo", "Banco <email@news.banco.example>"),
+    ("Te pasa las ideas que comentasteis", "Marta Vidal <marta@example.com>"),       # no pide nada
+])
+def test_un_correo_que_no_espera_respuesta_no_va_a_te_toca(caja, titulo, de):
+    fila = _aviso(caja.raiz, "gmail:n", titulo, contexto={**GMAIL, "de": de, "gmail_mensaje": "1"})
+    a = _avisos(caja)[fila.short_id]
+    assert a["pide_respuesta"] is False and a["importante"] is False
+    assert ("responder" in a["acciones"]) is ("marta@" in de)
+
+
+def test_un_correo_clasificado_en_ci_sigue_siendo_un_correo(caja):
+    fila = _aviso(caja.raiz, "gmail:ci", "Migración programada", grupo="ci", contexto={**GMAIL, "gmail_mensaje": "1"})
+    assert _avisos(caja)[fila.short_id]["origen"] == "correo"
+
+
+def test_un_seguimiento_espera_a_otro_y_no_inventa_un_plazo(caja):
+    fila, _ = eventos.Libro(caja.raiz).registrar(eventos.Evento(
+        clave="lazo:1", origen="lazos", grupo="agenda",
+        titulo="¿Lo cerramos o insistimos? Sin respuesta: Re: Fwd: Baja de la suscripción",
+        resumen="Dos semanas sin respuesta. Si no dices nada, lo cierro solo en 7 días.",
+        contexto={"gmail_hilo": {"cuenta": "google", "hilo": "1a"}}), datetime.now(timezone.utc))
+    a = _avisos(caja)[fila.short_id]
+    assert a["asunto"] == "Baja de la suscripción" and a["titulo"].startswith("¿Lo cerramos")
+    assert a["vence"] is None and a["pide_respuesta"] is False and a["importante"] is False
+
+
+@pytest.mark.parametrize("titulo, asunto", [
+    ("Sin respuesta en «Re: ¿Hay sitio el lunes?»", "¿Hay sitio el lunes?"),
+    ("Una semana más sin movimiento: Sin respuesta en «Beca»", "Beca"),
+    ("PR web#1 «Arregla el pie»", ""),       # vale tal cual
+])
+def test_el_asunto_de_un_seguimiento_va_sin_lo_que_se_repite(caja, titulo, asunto):
+    fila = _aviso(caja.raiz, "lazo:2", titulo, origen="lazos", grupo="agenda")
+    assert _avisos(caja)[fila.short_id]["asunto"] == asunto
+
+
+def test_lo_vencido_no_es_importante_y_la_fuente_se_lee(caja):
+    ayer = (datetime.now(timezone.utc) - timedelta(days=1)).replace(microsecond=0).isoformat()
+    fila = _aviso(caja.raiz, "mod:v", "Lab 3 vence en 6 h", grupo="agenda", origen="modulo-x", urgencia="alta",
+                  contexto={"plazo": {"vence": ayer, "fuente": "https://campus.example/v2/entregas",
+                                      "plazo_confirmado": True}, "fuente_nombre": "Campus"})
+    a = _avisos(caja)[fila.short_id]
+    assert a["importante"] is False and a["vence_fuente"] == "Campus"
+
+
 def test_vigilando_tema_e_importante_los_decide_la_secre(caja):
     vig = _aviso(caja.raiz, "vig:1", "Te aviso cuando conteste Rosa", grupo="correo",
                  origen="vigilancia", urgencia="baja", contexto={"vigilando": True})

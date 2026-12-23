@@ -9,6 +9,17 @@ from collections.abc import Iterator
 from pathlib import Path
 
 
+def casa() -> Path:
+    """El home de la cuenta, no `$HOME`: los crons de Hermes corren con `HOME`
+    en el home del perfil, donde no está la configuración."""
+    import pwd
+
+    try:
+        return Path(pwd.getpwuid(os.getuid()).pw_dir)
+    except KeyError:
+        return Path.home()
+
+
 def escribir_atomico(ruta: Path | str, contenido: str | bytes, *, modo: int | None = 0o600,
                      fsync: bool = False) -> None:
     """Reescribe `ruta` entera o la deja como estaba.

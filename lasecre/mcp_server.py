@@ -113,7 +113,7 @@ _TOOLS_PROPIAS: tuple[dict, ...] = (
     _tool('casos_leer', 'Lee un caso entero (Markdown) por id.', {'id': _TEXTO}, ['id']),
     _tool('casos_guardar', 'Guarda un problema resuelto como caso, en borrador salvo estado vigente. Si hay uno muy parecido, lo añade como variante. Sin credenciales ni códigos.', {'titulo': _TEXTO, 'problema': _TEXTO, 'que_funciono': _TEXTO, 'fuente': _TEXTO, 'contexto': _TEXTO, 'que_se_intento': _TEXTO, 'resultado': _TEXTO, 'cuando_no_aplica': _TEXTO, 'ambito': _TEXTO, 'proyecto': _TEXTO, 'etiquetas': _LISTA, 'herramientas': _LISTA, 'estado': {**_TEXTO, 'enum': ['borrador', 'vigente']}}, ['titulo', 'problema', 'que_funciono', 'fuente']),
     _tool('casos_resultado', 'Cierra un uso de un caso: funcionó o falló, con nota de una línea. Cuenta el uso y cambia el estado.', {'id': _TEXTO, 'resultado': {**_TEXTO, 'enum': ['funcionó', 'falló']}, 'nota': _TEXTO, 'fuente': _TEXTO}, ['id', 'resultado']),
-    _tool('eventos_recientes', 'Avisos recientes de {dueno} (Bark) con su id ev_; con id, uno entero con detalle y contexto. Si te pide mirar un aviso o ves uno que se repite, di en una frase qué lo provoca y propón una mejora concreta (arreglar la causa, juntarlo, bajarlo o silenciarlo con avisos_regla); no la apliques sin su sí.', {'id': _TEXTO, 'limite': {'type': 'integer', 'minimum': 1, 'maximum': 30}, 'activos': {'type': 'boolean'}, 'grupo': _TEXTO}, []),
+    _tool('eventos_recientes', 'Avisos recientes de {dueno} con su id ev_; con id, uno entero con detalle y contexto. Si te pide mirar un aviso o ves uno que se repite, di en una frase qué lo provoca y propón una mejora concreta (arreglar la causa, juntarlo, bajarlo o silenciarlo con avisos_regla); no la apliques sin su sí.', {'id': _TEXTO, 'limite': {'type': 'integer', 'minimum': 1, 'maximum': 30}, 'activos': {'type': 'boolean'}, 'grupo': _TEXTO}, []),
     _tool('avisos_regla', 'Guarda una regla de avisos que pidió {dueno}: accion silenciar, bajar o subir, algún filtro y nota.', {'accion': {**_TEXTO, 'enum': ['silenciar', 'bajar', 'subir']}, 'nota': _TEXTO, 'grupo': _TEXTO, 'origen': _TEXTO, 'remitente': _TEXTO, 'repo': _TEXTO, 'palabras': {'type': 'array', 'items': _TEXTO}, 'hasta': _TEXTO}, ['accion', 'nota']),
     _tool('bandeja_listar', 'Avisos de la Bandeja de Naru: id, título, categoría, urgencia y acciones que caben. estado abiertos (defecto), resueltos o todos; categoria sistema, correo, agenda, cuentas, proyectos u otros; texto busca; filtro: id de un filtro personalizado.', {'categoria': _TEXTO, 'estado': {**_TEXTO, 'enum': ['abiertos', 'resueltos', 'todos']}, 'texto': _TEXTO, 'filtro': _TEXTO, 'limite': {'type': 'integer', 'minimum': 1, 'maximum': 50}}, []),
     _tool('bandeja_actuar', 'Hace una acción de las que caben en un aviso (hecho, archivar o silenciar) o deshacer la última. Dile a {dueno} qué tocaste.', {'id': _TEXTO, 'accion': {**_TEXTO, 'enum': ['hecho', 'archivar', 'silenciar', 'deshacer']}}, ['id', 'accion']),
@@ -596,21 +596,16 @@ def _cambios_deshacer(servicio: "Servicio", id: str = "", **_) -> dict:
 
 
 def _quitar_de_los_canales(fila, raiz) -> None:
-    """Quita de Bark y de la app un aviso que cerró la secre, en un hilo aparte."""
+    """Quita de la app un aviso que cerró la secre, en un hilo aparte."""
     import threading
 
     def quitar() -> None:
-        from lasecre import avisos, bark, canales
+        from lasecre import avisos
 
         try:
-            rep = avisos.Repartidor(raiz)
-            rep._borrar(fila)
-            if fila.enviado and not isinstance(rep.bark, canales.CanalEnrutado):
-                app = rep._app()
-                if app.disponible:
-                    app.borrar(fila.bark_id or bark.id_de(fila.clave))
+            avisos.Repartidor(raiz)._borrar(fila)
         except Exception as fallo:  # noqa: BLE001 — el aviso ya está resuelto en local
-            print(f"bandeja: no pude quitarlo de los canales: {type(fallo).__name__}", file=sys.stderr)
+            print(f"bandeja: no pude quitarlo de la app: {type(fallo).__name__}", file=sys.stderr)
 
     threading.Thread(target=quitar, name="bandeja-quitar", daemon=True).start()
 
@@ -1032,7 +1027,7 @@ _TEXTOS_INSTANCIA: tuple[tuple[str, str], ...] = (
     (_PETICION, _PETICION_INSTANCIA),
     (" Leer, capturar, navegar, descargar y escribir vuelven aprobadas al momento.", ""),
     ("Pide a {dueno} por Telegram permiso", "Pide al usuario permiso"),
-    ("Avisos recientes de {dueno} (Bark)", "Avisos recientes del usuario"),
+    ("Avisos recientes de {dueno}", "Avisos recientes del usuario"),
     # Sin «sus fuentes»: Qwen4 creía que aquí estaba Todoist y no lo leía (fallos_infra, 16-12-2026).
     ("Plazos de {dueno} (los de los módulos, Todoist, Calendar, correo, a mano)",
      "Plazos que guarda la secre (a mano y de sus módulos; las apps conectadas, con sus herramientas)"),

@@ -95,7 +95,6 @@ def _entorno_sesion_aislado(tmp_path_factory):
     mp.setattr(socketserver.BaseServer, "serve_forever", _serve_forever_rapido)
 
     env_fijos = {
-        "SECRETARIA_BARK_ENV": str(vacio / "no-existe-bark.env"),
         "SECRETARIA_AVISOS_REGLAS": str(vacio / "no-existe-reglas.toml"),
         "SECRETARIA_AVISO": "/bin/false",
         "SECRETARIA_HERMES_PYTHON": "/bin/false",

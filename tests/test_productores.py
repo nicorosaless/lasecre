@@ -139,7 +139,6 @@ def test_secre_aviso_antiguo_se_traduce_por_tema():
     e = productores.evento_de_aviso(Tema.TRABAJO, "💼 Jobs 2026-W44\n3 ofertas nuevas")
     assert (e.grupo, e.urgencia, e.origen) == ("equnovo", "normal", "trabajo")
     assert e.titulo == "Jobs 2026-W44" and e.resumen == "3 ofertas nuevas"
-    assert productores.evento_de_aviso(Tema.TECNICO, "x", bark=True).urgencia == "alta"
     assert productores.evento_de_aviso(Tema.TECNICO, "x", suena=False).urgencia == "baja"
     assert productores.evento_de_aviso(Tema.TECNICO, "x").grupo == "ci"
 

@@ -24,11 +24,6 @@ export const CAMPO = {
   margen: 3,
 } as const;
 
-/** Cuántas líneas se ven con el campo a `alto` (para VoiceOver y los tests). */
-export function lineasCampo(alto: number): number {
-  return Math.max(1, Math.min(LINEAS_MAX, Math.round((alto - 2 * RELLENO) / LINEA)));
-}
-
 export type BotonCompositor = "parar" | "pararTarea" | "enviar" | "dictar" | "hueco";
 
 /**

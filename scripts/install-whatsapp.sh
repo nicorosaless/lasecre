@@ -4,7 +4,7 @@
 # versión fijada y compila. Lo llama install-profile.sh si falta el binario.
 set -euo pipefail
 
-VERSION="${MCP_WHATSAPP_VERSION:-v0.4.0}"
+VERSION="${MCP_WHATSAPP_VERSION:-v0.9.0}"
 OPT="$HOME/.local/opt"
 DESTINO="$OPT/mcp-whatsapp"
 GO="$OPT/go/bin/go"

@@ -21,7 +21,6 @@ import json
 import os
 from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from lasecre.util.fs import cerrojo, escribir_atomico
 from lasecre.instancia import zona_local

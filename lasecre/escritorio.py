@@ -221,7 +221,6 @@ class ReservaDelTurno:
 
 def mensaje_ocupado(reserva: dict) -> str:
     """Lo que el modelo lee cuando el escritorio es de otro."""
-    from zoneinfo import ZoneInfo
 
     hasta = ""
     try:

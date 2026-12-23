@@ -307,6 +307,9 @@ export type AvisoApi = {
   categoria?: string;
   /** abierto: lo pone el núcleo o un módulo; la app trata lo que no conoce como `otro` */
   origen?: string;
+  /** aditivos (Bandeja v4): de qué va, si el título lleva algo que se repite; y quién lo emitió por dentro */
+  asunto?: string;
+  productor?: string;
   /** el remitente, si es un correo (para los filtros personalizados) */
   de?: string;
   /** aditivos (Bandeja v3, `docs/lasecre/contratos-app.md`): lo decide la secre; pueden faltar */
@@ -327,10 +330,6 @@ export type AvisoApi = {
 
 export type AccionAviso = "hecho" | "archivar" | "silenciar" | "responder" | "abrir";
 export type AccionPlazo = "abrir" | "editar" | "borrar" | "ocultar" | "mostrar";
-
-/** `GET|PUT /api/bandeja/filtros` */
-export type FiltroPersonalApi = { id: string; nombre: string; remitente?: string; palabras?: string[]; categoria?: string; fuente?: string };
-export type FiltrosApi = { orden: string[]; ocultos: string[]; personalizados?: FiltroPersonalApi[]; guardado?: boolean };
 
 /** `GET /api/avisos/<id>/ocurrencias`: cada vez que llegó, de la más vieja a la más nueva. */
 export type OcurrenciasApi = {

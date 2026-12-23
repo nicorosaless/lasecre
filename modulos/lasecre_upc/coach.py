@@ -338,7 +338,7 @@ class Coach:
             if texto_frentes:
                 partes += ["## Frentes abiertos (precalculado)", texto_frentes]
         if hoy.weekday() == 6:
-            # El domingo el repaso de la semana va dentro (plan-secre-bark, punto 1).
+            # El domingo el repaso de la semana va dentro.
             try:
                 partes += ["## Repaso de la semana", self.semana()]
             except Exception as exc:  # noqa: BLE001 — el buenos días sale igual

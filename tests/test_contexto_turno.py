@@ -26,7 +26,7 @@ def _inventario(**cambios):
         "raco_api": dict(bien, nombre="raco_api"),
         "raco_web": {"nombre": "raco_web", "ultimo_ok": None, "clase_error": None},
         "t3_mcp": dict(bien, nombre="t3_mcp"),
-        "bark": dict(bien, nombre="bark"),
+        "telegram": dict(bien, nombre="telegram"),
         "cliproxy": dict(bien, nombre="cliproxy"),
     }
     for nombre, valores in cambios.items():

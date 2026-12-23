@@ -44,7 +44,6 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterable
-from zoneinfo import ZoneInfo
 
 from lasecre import eventos, frentes, productores
 from lasecre.eventos import Evento, Fila
@@ -58,7 +57,7 @@ GRUPOS = ("correo", "agenda", "equnovo")
 DIAS_EVENTOS = 21
 # Lo que lleva más de esto sin moverse (y sin plazo por venir) va detrás de lo reciente.
 DIAS_FRESCO = 7
-# Avisos de demostración (`scripts/secre-bark-muestra.py`) y de prueba: viven en
+# Avisos de demostración y de prueba: viven en
 # el libro real pero no son de la persona.
 PREFIJOS_MUESTRA = ("muestra:", "prueba:")
 DIAS_LAZOS = 30

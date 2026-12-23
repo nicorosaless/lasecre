@@ -94,7 +94,6 @@ def contexto(raiz: Path, ahora: datetime | None = None) -> tuple[str, set[str]]:
 
 
 def mensajes(pregunta: str, texto_contexto: str, ahora: datetime) -> list[dict]:
-    from zoneinfo import ZoneInfo
 
     hoy = ahora.astimezone(zona_local())
     sistema = (

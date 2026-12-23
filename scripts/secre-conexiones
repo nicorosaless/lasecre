@@ -8,7 +8,7 @@
 
 Cada sonda es de solo lectura, tarda menos de `PLAZO_S` y no gasta tokens de
 modelo. Reutiliza los clientes del repo (Composio, API de la FIB, Atenea, MCP
-de T3, Telegram, Bark) en vez de rehacer la autenticación. Lo que se apunta
+de T3, Telegram) en vez de rehacer la autenticación. Lo que se apunta
 va por `lasecre.conexiones.anotar(..., sonda=True)`: una sonda buena no
 borra un fallo `nuestro` del uso real.
 
@@ -17,7 +17,7 @@ Sin sonda, solo alimentadas por el uso real:
 - Las `sesion_web` (como `raco_web`): abrir la sesión mueve el Chrome de la secre y
   puede pedir un 2FA a la persona.
 
-Nunca imprime una clave, un token ni la llave de Bark: los errores salen ya
+Nunca imprime una clave, ni un token: los errores salen ya
 pasados por `conexiones.limpiar`.
 
 Sale con 0 aunque alguna conexión falle: lo roto queda en el inventario y lo
@@ -36,7 +36,6 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Callable
-from urllib.parse import urlsplit
 
 REPO = Path(os.environ.get("SECRETARIA_REPO") or Path(__file__).resolve().parents[1])
 sys.path.insert(0, str(REPO))
@@ -149,25 +148,6 @@ def sonda_antigravity():
         raise RuntimeError("el respaldo no tiene ninguna cuenta")
 
 
-def ping_bark(url: str) -> str:
-    """El `/ping` del servidor de Bark, sin la llave del dispositivo."""
-    partes = urlsplit(url)
-    return f"{partes.scheme}://{partes.netloc}/ping"
-
-
-def sonda_bark():
-    from lasecre.bark import Config
-
-    config = Config.leer()
-    if config is None:
-        raise RuntimeError("falta BARK_URL en bark.env")
-    if not config.cifra:
-        raise RuntimeError("falta BARK_CIFRADO_CLAVE válida en bark.env")
-    _, texto = _http_json(ping_bark(config.url))
-    if "pong" not in texto:
-        raise RuntimeError("Bark no contesta pong")
-
-
 def sonda_telegram():
     from lasecre.telegram import Telegram
 
@@ -196,7 +176,6 @@ def sondas_reales() -> dict[str, Sonda | None]:
         "enlace_t3": sonda_enlace_t3,
         "cliproxy": sonda_cliproxy,
         "antigravity": sonda_antigravity,
-        "bark": sonda_bark,
         "telegram": sonda_telegram,
     }
 

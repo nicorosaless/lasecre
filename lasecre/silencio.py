@@ -18,7 +18,6 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from lasecre.util.fs import escribir_atomico
 from lasecre.instancia import zona_local

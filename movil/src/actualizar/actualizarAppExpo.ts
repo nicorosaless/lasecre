@@ -28,12 +28,6 @@ const aplazada = crearAplazada();
 const ESPERA_GUARDADO_MS = 700;
 const guardados = new Set<() => Promise<void>>();
 
-/** Lo que haya que dejar en el disco antes de reiniciar: quien lo tenga, se apunta aquí. */
-export function alGuardarAntesDeReiniciar(f: () => Promise<void>): () => void {
-  guardados.add(f);
-  return () => guardados.delete(f);
-}
-
 const entorno: EntornoActualizacion = {
   confirmarAhora: () =>
     new Promise<boolean>((resolver) => {
@@ -121,15 +115,4 @@ export async function hayOtaParaEstaApp(): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-/** Lo que enseña «Acerca de»: huella nativa, canal y el id del JS que corre. */
-export function infoApp() {
-  return {
-    activado: Updates.isEnabled,
-    huella: Updates.runtimeVersion,
-    canal: Updates.channel,
-    jsId: Updates.updateId,
-    embebido: Updates.isEmbeddedLaunch,
-  };
 }

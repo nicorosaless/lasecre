@@ -34,12 +34,13 @@ def test_config_por_perfil(tmp_path, monkeypatch):
 
 
 def test_las_rutas_de_avisos_siguen_al_perfil(tmp_path, monkeypatch):
-    from lasecre import apns, avisos, bark, reglas_avisos
+    from lasecre import apns, avisos, reglas_avisos
+    from lasecre.util import fs
 
     for v in ("XDG_CONFIG_HOME", "SECRETARIA_AVISOS_CLAVE", "SECRETARIA_AVISOS_TOML", "SECRETARIA_AVISOS_REGLAS"):
         monkeypatch.delenv(v, raising=False)
     monkeypatch.setenv("SECRE_PERFIL", str(tmp_path / ".hermes" / "profiles" / "lasecre"))
-    monkeypatch.setattr(bark, "casa", lambda: tmp_path)
+    monkeypatch.setattr(fs, "casa", lambda: tmp_path)
     config = tmp_path / ".config" / "lasecre"
     assert apns.ruta_clave() == config / "avisos-clave"
     assert avisos.ruta_ajustes() == config / avisos.FICHERO_AJUSTES

@@ -8,11 +8,7 @@ o se adapta, y lo que pasa después se retiene en el mismo fichero
 (`siguiente_estado`).
 
 Aquí queda lo que sirven las cuatro herramientas `casos_*`, que también usan
-los agentes de la caja (`TOOLS_GLOBALES`). El resto del sistema (el bloque
-automático del turno y del encargo, la retención al acabar un hilo, las
-propuestas a las fichas, `/casos` y el repaso semanal) salió al laboratorio
-(`casos_lab/`) en el paso 3 del plan de reducción.
-
+los agentes de la caja (`TOOLS_GLOBALES`).
 **Dónde vive.** En el repo git privado de la memoria de la persona, en
 `casos/AAAA/<id>.md`, con el mismo cerrojo, el mismo commit por escritura y el
 mismo filtro de secretos y códigos que las notas (`memoria.py`). No va al

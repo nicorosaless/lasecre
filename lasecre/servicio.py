@@ -52,7 +52,6 @@ from lasecre.telegram import Telegram, leer_env
 # `vigilancias` es de la caja (plan §2.1) pero solo usa la biblioteca estándar y
 # `Sonda` se construye con el servicio: se queda aquí hasta que salga su módulo.
 from lasecre.vigilancias import (
-    EstadoVigilancia,
     ObjetivoInvalido,
     Sonda,
     parsear_objetivo,
@@ -315,7 +314,7 @@ class Servicio:
         except CasoError as exc:
             raise SecretariaError(str(exc)) from None
 
-    # --- avisos (plan-secre-bark) --------------------------------------------
+    # --- avisos --------------------------------------------
 
     def eventos_recientes(self, id: str = '', limite: int = 8, activos: bool = True,
                           grupo: str = '') -> dict:

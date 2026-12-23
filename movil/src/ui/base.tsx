@@ -23,7 +23,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-na
 
 import { useApariencia, useTema } from "../tema/apariencia";
 import { MUELLE, R, SOMBRA } from "../tema/tokens";
-import { pulgarSegmentado, type PosTramo } from "./geometria";
+import { pulgarSegmentado } from "./geometria";
 import { Icono, type NombreIcono } from "./Icono";
 import { ILUS, type Ilustracion } from "./ilustraciones";
 import { SecreFija } from "./Secre";
@@ -399,24 +399,6 @@ export function Sep({ izq = 68 }: { izq?: number }) {
   return <View style={{ height: StyleSheet.hairlineWidth * 2, marginLeft: izq, backgroundColor: t.sep }} />;
 }
 
-/** Una fila de un `Plano` partido para una lista virtualizada: el mismo velo, con las esquinas solo en los extremos. */
-export function TramoPlano({ pos, children }: { pos: PosTramo; children: ReactNode }) {
-  const t = useTema();
-  const velo = t.fondo === "olas" || t.fondo === "aurora";
-  const arriba = pos === "sola" || pos === "primera" ? R.tarjeta : 0;
-  const abajo = pos === "sola" || pos === "ultima" ? R.tarjeta : 0;
-  return (
-    <View
-      style={[
-        { borderTopLeftRadius: arriba, borderTopRightRadius: arriba, borderBottomLeftRadius: abajo, borderBottomRightRadius: abajo },
-        velo ? { backgroundColor: t.veil } : null,
-      ]}
-    >
-      {children}
-    </View>
-  );
-}
-
 /** Velo de 85 % bajo las listas sin tarjeta cuando el fondo no es liso (A-08). */
 export function Plano({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const t = useTema();
@@ -509,7 +491,6 @@ export function Segmentado({
   );
 }
 
-
 /* ---------- interruptor 51 × 31 con zona de 55 × 45 (A-05); pulgar #111112 en mono oscuro (A-02) ---------- */
 
 export function Interruptor({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
@@ -597,25 +578,5 @@ export function VeloAbajo({ alto, opaco }: { alto: number; opaco: number }) {
       locations={[0, Math.max(0, (alto - opaco) / alto), 1]}
       style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: alto, zIndex: 15 }}
     />
-  );
-}
-
-export function Casilla({ on }: { on: boolean }) {
-  const t = useTema();
-  return (
-    <View
-      style={{
-        width: 22,
-        height: 22,
-        borderRadius: 6,
-        borderWidth: 1.75,
-        borderColor: on ? t.btn1 : t.t2,
-        backgroundColor: on ? t.btn1 : "transparent",
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      {on ? <Icono n="ok" size={14} trazo={2.2} color={t.btn1T} /> : null}
-    </View>
   );
 }

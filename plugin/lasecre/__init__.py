@@ -17,12 +17,12 @@ puede ver Telegram. Este plugin hace tres cosas y ninguna más:
    que hace que el hook llegue a dispararse a mitad de turno.
 3. **Comandos**: `/estado`, `/parar` y `/cuotas`. Además envuelve el `/usage`
    de Hermes para que enseñe las cuotas de todas las cuentas (`ampliar_usage`).
-4. **Los avisos de cron, repartidos** (plan-secre-bark, 2026-11-24). El hook
+4. **Los avisos de cron, repartidos**. El hook
    `transform_llm_output` recoge la respuesta final de un cron que entrega en
    Telegram: el buenos días sale corto por Telegram
-   (`Repartidor.buenos_dias`) y sus «PLAZO:» van a Bark `agenda`; el correo
+   (`Repartidor.buenos_dias`) y sus «PLAZO:» van a la app `agenda`; el correo
    marca línea a línea qué es (`lasecre.productores`) y cada línea es un
-   evento a Bark; un recordatorio que la persona pidió es un evento `agenda`, y lo
+   evento a la app; un recordatorio que la persona pidió es un evento `agenda`, y lo
    demás de los crons, `equnovo` en `baja`. Devuelve `[SILENT]` para que el
    cron no lo entregue otra vez; si el reparto falla, None y el cron entrega
    como siempre.
@@ -40,8 +40,8 @@ puede ver Telegram. Este plugin hace tres cosas y ninguna más:
    interrupted», ni «◐ Session automatically reset», ni el «sesión
    restablecida» con que el modelo contesta al turno que Hermes inventa tras
    un reinicio (`Reanudaciones`).
-8. **Volver a la secre con contexto** (plan-secre-bark, punto 5): «Hablar con
-   la secre» en un aviso de Bark abre `https://t.me/<bot>?start=ev_<id>`;
+8. **Volver a la secre con contexto**: «Hablar con
+   la secre» en un aviso de la app abre `https://t.me/<bot>?start=ev_<id>`;
    `al_entrar` reescribe ese `/start ev_<id>` con el evento (resumen,
    detalle, contexto; `eventos.bloque_para_turno`) y la secre contesta
    sabiendo de qué habla. Antes mira cómo está el origen ahora mismo
@@ -535,7 +535,7 @@ class Secretaria:
         return _bloque_de_tarjeta(fila) if fila is not None else ""
 
     def vuelta_de_aviso(self, texto: str) -> str:
-        """`/start ev_<id>` (el «Hablar con la secre» de un aviso de Bark): el
+        """`/start ev_<id>` (el «Hablar con la secre» de un aviso de la app): el
         mensaje con el evento dentro. Vacío si no es eso."""
         encontrado = _START_EVENTO.match((texto or "").strip())
         if not encontrado:
@@ -1517,7 +1517,6 @@ class Secretaria:
 
 _SESION_CRON = re.compile(r"cron_([0-9a-f]+)_\d{8}_\d{6}$")
 _START_EVENTO = re.compile(r"^/start(?:@\w+)?\s+ev_([a-z0-9]{8})\s*$", re.I)
-_PERFIL = "secretaria-upc"
 
 # Los crons que marcan línea a línea qué es (config/cron/<nombre>.md).
 CRONES_POR_LINEAS = {"correo-importante", "whatsapp-importante"}
@@ -1528,7 +1527,7 @@ INFORMATIVOS = {"eventos-semana", "estudio-semana"}
 
 def entregar_aviso_de_cron(response_text: str = "", session_id: str = "",
                            platform: str = "", **_otros) -> str | None:
-    """Hook `transform_llm_output`: el aviso de un cron, repartido (plan-secre-bark).
+    """Hook `transform_llm_output`: el aviso de un cron, repartido.
 
     El buenos días va corto al chat de La secre (y sus «PLAZO:», a `agenda`);
     las líneas del correo son eventos; un recordatorio que pidió la persona, un
@@ -2496,8 +2495,8 @@ def _variable_de_sesion(nombre: str) -> str:
 def contar_fallos(resumir):
     """Envuelve el resumen de fallos de cron de Hermes: anota y no entrega nada.
 
-    Desde plan-secre-bark cada fallo es un evento `ci` con clave del cron: sale
-    una vez a Bark y los repetidos editan «×N» en `passive`. Nunca al chat.
+    Cada fallo es un evento `ci` con clave del cron: sale
+    una vez a la app y los repetidos editan «×N» en `passive`. Nunca al chat.
     """
     if getattr(resumir, "_cuenta_fallos", False):
         return resumir
@@ -3702,7 +3701,7 @@ class ChatAppHooks:
             logger.debug("secretaria: el navegador de la app falló en %s", que, exc_info=True)
 
 
-# --- los avisos activos en el turno (plan-secre-bark, punto 5) --------------------------
+# --- los avisos activos en el turno --------------------------
 
 
 class EventosHooks:
@@ -3997,9 +3996,6 @@ def _callbacks_del_gateway(secretaria, clase=None) -> bool:
         clase._handle_callback_query = callbacks_de_la_secre(original, secretaria)
     secretaria.botones_activos = True
     return True
-
-
-_botones_viejos_del_gateway = _callbacks_del_gateway
 
 
 class Reanudaciones:

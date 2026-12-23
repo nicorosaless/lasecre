@@ -3,7 +3,6 @@ apagada…», el estado del modelo y `POST /api/reconectar` con un systemctl fal
 
 from __future__ import annotations
 
-import json
 from datetime import datetime, timedelta, timezone
 
 import pytest

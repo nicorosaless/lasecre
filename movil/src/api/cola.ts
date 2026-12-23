@@ -109,5 +109,3 @@ export function crearCola(almacen: Almacen, { reloj = Date.now, clave = CLAVE_CO
     },
   };
 }
-
-export type Cola = ReturnType<typeof crearCola>;

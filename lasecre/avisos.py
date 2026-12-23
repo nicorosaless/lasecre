@@ -1,29 +1,25 @@
-"""El repartidor único: qué le llega a la persona, por dónde y cómo (plan-secre-bark).
-
-Decidido con la persona el 2026-11-24 (`docs/plan-secre-bark/plan.md`), en lugar de
-las cuatro generaciones de reglas que había aquí (temas, tope, resúmenes,
-tarjetas en el chat):
+"""El repartidor único: qué le llega a la persona y cómo. Todo sale por la app.
 
 1. **Telegram es solo para hablar.** Desde el 19-12-2026 ningún aviso sale
    por Telegram, ni de respaldo: las tarjetas `necesito` de los hilos de T3
    (`Repartidor.tarjeta`) y el buenos días (`Repartidor.buenos_dias`) van a
    La secre. Una `necesito` sin respuesta en 20 minutos se recuerda
    (`Repartidor.recordar`).
-2. **Todo lo demás es un evento** (`lasecre.eventos.Evento`) y va a Bark
-   (`Repartidor.emitir`), cifrado (`lasecre.bark`). El productor nunca
-   elige canal ni nivel. El repartidor decide:
+2. **Todo lo demás es un evento** (`lasecre.eventos.Evento`) y va a la app
+   por APNs (`Repartidor.emitir`), cifrado (`lasecre.canales.CanalApns`). El
+   productor nunca elige el nivel. El repartidor decide:
 
    - el **nivel** por la tabla del grupo (`nivel`) y la urgencia, o por lo
      que la persona eligió para el grupo en la app (`[niveles]`, `solo_app` no
      notifica); de noche (23:00 a 08:00 o `[silencio]`) todo `passive` salvo
      lo `critica`, el correo personal urgente y un login que nadie esperaba;
-   - el **`id`** estable de la clave (`bark.id_de`): lo repetido (misma clave
+   - el **`id`** estable de la clave (`pushes.id_de`): lo repetido (misma clave
      o un texto casi igual en 24 h, `eventos.Libro`) edita la misma
      notificación con «×N» y en `passive`; `resuelto` la borra (`delete`);
    - las **reglas** que la persona dicta hablando (`lasecre.reglas_avisos`):
      silenciar, bajar a `passive`, subir a `timeSensitive`;
    - los **códigos** (punto 7): si un agente los espera (`lasecre.esperas`)
-     no se mandan; si no, van a Bark `correo` con `copy`, `ttl=900` e
+     no se mandan; si no, van al grupo `correo` con `copy`, `ttl=900` e
      `isArchive=0`. Nunca se guardan: ni en `eventos.sqlite3`, ni en la
      sesión de Hermes, ni en un log;
    - **sin canal** (La secre sin emparejar), el aviso se queda apuntado en
@@ -33,13 +29,13 @@ tarjetas en el chat):
      Telegram.
 
 3. **Sin tope diario, sin resúmenes de 13:00 y 20:00, sin cola**: el
-   historial de Bark por grupos es el resumen.
+   historial de la Bandeja es el resumen.
 
 Aquí también viven las piezas que comparten los productores: `en_silencio`,
 `sin_codigos`, `clasificar` (las líneas marcadas del cron del correo) y
 `anotar_fallo` (un cron que falla es un evento `ci`).
 
-Sin Hermes: Telegram (`CanalBot`), Bark, el espejo en la sesión y el reloj
+Sin Hermes: Telegram (`CanalBot`), la app, el espejo en la sesión y el reloj
 entran inyectados; los tests pasan dobles.
 """
 
@@ -55,7 +51,6 @@ from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Protocol
-from zoneinfo import ZoneInfo
 
 from lasecre.util.fs import cerrojo, escribir_atomico
 from lasecre.instancia import zona_local
@@ -72,9 +67,9 @@ FICHERO_AJUSTES = "avisos.toml"
 # El `destino` de las tarjetas que esperan a la persona en La secre (`Repartidor.tarjeta`).
 DESTINO_APP = "app"
 FICHERO_RECORDADOS = "necesito-recordados.json"
-# Una tarjeta `necesito` sin respuesta en este rato se recuerda por Bark.
+# Una tarjeta `necesito` sin respuesta en este rato se recuerda.
 RECORDAR_TRAS = timedelta(minutes=20)
-# Lo que no salió por Bark se reintenta durante este rato; después se deja.
+# Lo que no salió se reintenta durante este rato; después se deja.
 REINTENTAR_DURANTE = timedelta(hours=6)
 
 PASIVO, ACTIVO, URGENTE = "passive", "active", "timeSensitive"
@@ -183,7 +178,7 @@ def ruta_ajustes() -> Path:
     propia = os.environ.get("SECRETARIA_AVISOS_TOML")
     if propia:
         return Path(propia)
-    from lasecre.bark import casa
+    from lasecre.util.fs import casa
     from lasecre.rutas import raiz_config_instancia
 
     return raiz_config_instancia(casa()) / FICHERO_AJUSTES
@@ -198,15 +193,9 @@ class Ajustes:
     `tarjeta_viva`, `panel` y, desde el paso 3 del plan de reducción,
     `casos_auto` y `propuestas`) se ignoran: ya no hay temas ni tarjetas de
     aviso en el chat ni casos automáticos. `app_iphone`: el esquema de la app de
-    avisos (`ios/Avisos`, «secreavisos»); con él, tocar un aviso de Bark abre
-    la app en vez de la página.
-
-    `canal` (`bark`, `ambos` o `app`), la tabla `[canales]` (lo mismo por
-    grupo) y `agrupar` (`todo` o `grupo`) eligen por dónde salen los avisos
-    (`lasecre.canales.CanalEnrutado`, contrato en
-    `docs/plan-avisos-app/contrato-apns.md`). Sin `canal`, o con un valor
-    que no sea uno de esos, vale `app`: todos los avisos van a La secre
-    (19-12-2026). Bark solo si se pide a propósito.
+    avisos (`ios/Avisos`, «secreavisos»); con él, tocar un aviso abre
+    la app en vez de la página. `agrupar` (`todo` o `grupo`): cómo los apila
+    el iPhone. Las claves `canal` y `canales` de antes se ignoran: todo va a la app.
 
     `[niveles]` (grupo → uno de `NIVELES`; solo se guardan los que no son
     `auto`) y `[silencio]` (`activo`, `inicio`, `fin`: la noche) los cambia
@@ -222,8 +211,6 @@ class Ajustes:
     app_iphone: str = ""
     siguientes: bool = True
     aprobar_con_botones: bool = True
-    canal: str = "app"
-    canales: tuple[tuple[str, str], ...] = ()
     agrupar: str = "todo"
     niveles: tuple[tuple[str, str], ...] = ()
     silencio_activo: bool = True
@@ -231,11 +218,6 @@ class Ajustes:
     silencio_fin: int = HORA_DESPERTAR
     rafaga: bool = True
     rafaga_pausa: float = PAUSA_RAFAGA
-
-    @property
-    def usa_app(self) -> bool:
-        """¿Pide `avisos.toml` la app para algún grupo?"""
-        return self.canal != "bark" or any(modo != "bark" for _, modo in self.canales)
 
     def nivel_de(self, grupo: str) -> str:
         """El nivel que la persona eligió para el grupo (`auto` si ninguno)."""
@@ -250,7 +232,7 @@ class Ajustes:
         return {"niveles": {grupo: self.nivel_de(grupo) for grupo in ORDEN_GRUPOS},
                 "silencio": {"activo": self.silencio_activo, "inicio": self.silencio_inicio,
                              "fin": self.silencio_fin},
-                "agrupar": self.agrupar, "canal": self.canal, "usa_app": self.usa_app}
+                "agrupar": self.agrupar}
 
     @classmethod
     def leer(cls, ruta: Path | None = None) -> "Ajustes":
@@ -267,10 +249,6 @@ class Ajustes:
 
         from lasecre.eventos import GRUPOS
 
-        modos = ("bark", "ambos", "app")
-        canal = datos.get("canal") if datos.get("canal") in modos else "app"
-        crudos = datos.get("canales") if isinstance(datos.get("canales"), dict) else {}
-        canales = tuple(sorted((g, m) for g, m in crudos.items() if g in GRUPOS and m in modos))
         agrupar = datos.get("agrupar") if datos.get("agrupar") in ("todo", "grupo") else "todo"
         chat = datos.get("chat")
         app = datos.get("app_iphone")
@@ -283,7 +261,7 @@ class Ajustes:
                    app_iphone=app if isinstance(app, str) and re.fullmatch(r"[a-z][a-z0-9+.-]*", app) else "",
                    siguientes=booleano("siguientes", True),
                    aprobar_con_botones=booleano("aprobar_con_botones", True),
-                   canal=canal, canales=canales, agrupar=agrupar, niveles=niveles,
+                   agrupar=agrupar, niveles=niveles,
                    silencio_activo=activo if isinstance(activo, bool) else True,
                    silencio_inicio=_hora(silencio.get("inicio"), HORA_SILENCIO),
                    silencio_fin=_hora(silencio.get("fin"), HORA_DESPERTAR),
@@ -493,7 +471,7 @@ def _escribir_atomico(ruta: Path, contenido: str) -> None:
 
 class Tema(str, Enum):
     """Los temas de `secre-aviso <tema>` (el contrato antiguo). Cada uno es un
-    grupo de Bark (`GRUPO_DE_TEMA`)."""
+    grupo de avisos (`GRUPO_DE_TEMA`)."""
 
     PERSONAL = "personal"
     AGENDA = "agenda"
@@ -699,7 +677,7 @@ def _de_la_tabla(evento: "Evento", login_raro: bool) -> str:
 def nivel(evento: "Evento", ahora: datetime, veces: int = 1, regla: str = "",
           login_raro: bool = False, *, ajustes: Ajustes | None = None,
           silenciado: bool = False) -> str:
-    """El `level` de Bark (tabla del punto 2, noche del 9, reglas del 12).
+    """El nivel del aviso (tabla del punto 2, noche del 9, reglas del 12).
 
     `silenciado`: «Silenciar todo hasta…» (`lasecre.silencio`) está puesto.
     Manda sobre todo lo demás, también sobre una regla `subir`: solo suena lo
@@ -763,28 +741,16 @@ class Repartidor:
     lo que espera a la persona y el saludo. Todo hacia La secre: Telegram (`canal`)
     solo se usa para reflejar en la sesión de la conversación."""
 
-    def __init__(self, raiz: Path, reloj: Reloj | None = None, bark=None,
+    def __init__(self, raiz: Path, reloj: Reloj | None = None, app=None,
                  telegram: "Canal | None" = None, reflejo: Reflejo | None = None,
                  bot: str | None = None, reglas: list | None = None, esperas=None,
                  ajustes: Ajustes | None = None) -> None:
-        from lasecre import bark as barks
         from lasecre import eventos
 
         self.raiz = Path(raiz)
         self.reloj = reloj or (lambda: datetime.now(timezone.utc))
         self._canal = telegram
-        if bark is None and os.environ.get("SECRETARIA_CANAL_AVISOS"):
-            # Otro canal (`lasecre.canales`): Telegram, ntfy o webhook. Sin
-            # la variable, Bark como siempre.
-            from lasecre import canales
-
-            bark = canales.construir_canal_avisos(telegram=lambda: self.canal,
-                                                  destino=self.destino)
-        elif bark is None:
-            # `avisos.toml` puede pedir la app por APNs (`canal`, `[canales]`);
-            # sin eso, Bark tal cual.
-            bark = self._enrutado(ajustes or Ajustes.leer())
-        self.bark = bark if bark is not None else barks.Bark()
+        self.app = app if app is not None else self._crear_app((ajustes or Ajustes.leer()).agrupar)
         self.reflejo = reflejo or hermes_reflejar
         self._bot = bot
         self._reglas = reglas
@@ -792,18 +758,7 @@ class Repartidor:
         self._ajustes = ajustes
         self.libro = eventos.Libro(self.raiz)
 
-    def _enrutado(self, ajustes: Ajustes):
-        """Bark y la app por grupo, o None si `avisos.toml` no pide la app."""
-        if not ajustes.usa_app:
-            return None
-        from lasecre import bark as barks
-        from lasecre import canales
-
-        return canales.CanalEnrutado(
-            canales.CanalBark(barks.Bark()), self._app(ajustes.agrupar),
-            canal=ajustes.canal, canales=dict(ajustes.canales))
-
-    def _app(self, agrupar: str = "todo"):
+    def _crear_app(self, agrupar: str):
         from lasecre import canales
 
         return canales.CanalApns(self.raiz, agrupar=agrupar, fuente_de=self._fuente,
@@ -857,7 +812,7 @@ class Repartidor:
         except Exception:  # noqa: BLE001 — sin reglas legibles, sin reglas
             return None
 
-    # --- Bark ------------------------------------------------------------------
+    # --- los eventos -------------------------------------------------------------
 
     def emitir(self, evento: "Evento") -> str:
         """Reparte un evento. Devuelve qué pasó:
@@ -870,7 +825,7 @@ class Repartidor:
         la Bandeja, no sale), `pendiente` (el canal falló; se reintenta) o
         `no-salio` (un código que no salió: nunca se guarda).
         """
-        from lasecre import bark as barks
+        from lasecre import canales
         from lasecre import esperas as esperas_mod
 
         ahora = self.reloj()
@@ -915,13 +870,13 @@ class Repartidor:
             elif estado_p == "nuevo":
                 reservado_nuevo = True
         push = self._push(evento_base, fila, nivel_, ajustes)
-        if not self.bark.disponible:
+        if not self.app.disponible:
             if reservado_nuevo:
                 presupuesto.liberar(self.raiz, ahora, fila.clave)
             return "sin-clave"
         try:
-            self.bark.enviar(push)
-        except barks.BarkError:
+            self.app.enviar(push)
+        except canales.CanalError:
             if reservado_nuevo:
                 presupuesto.liberar(self.raiz, ahora, fila.clave)
             self.libro.marcar(fila.short_id, pendiente=True)
@@ -932,50 +887,48 @@ class Repartidor:
 
     def _push(self, evento: "Evento", fila: "Fila", nivel_: str,
               ajustes: Ajustes | None = None) -> dict:
-        from lasecre import bark as barks
         from lasecre import pushes
 
-        return pushes.push(evento, id_=barks.id_de(fila.clave), nivel=nivel_, veces=fila.veces,
+        return pushes.push(evento, id_=pushes.id_de(fila.clave), nivel=nivel_, veces=fila.veces,
                            ultima=fila.ultima, bot=self.bot, short_id=fila.short_id,
                            app=(ajustes if ajustes is not None else Ajustes.leer()).app_iphone)
 
     def _codigo(self, evento: "Evento", ahora: datetime, ajustes: Ajustes | None = None) -> str:
         """Punto 7: lo recoge el agente que lo espera o va a `correo` con
         `copy`. Nunca se guarda en ningún sitio: si no sale, se pierde."""
-        from lasecre import bark as barks
-        from lasecre import pushes
+        from lasecre import canales, pushes
 
         texto = f"{evento.titulo} {evento.resumen}"
         if self.esperas.para(texto, ahora) is not None:
             return "recogido"
         evento = replace(evento, grupo="correo", url_externa="")
-        if not self.bark.disponible:
+        if not self.app.disponible:
             return "sin-clave"
-        push = pushes.push(evento, id_=barks.id_de(f"codigo:{evento.clave}"),
+        push = pushes.push(evento, id_=pushes.id_de(f"codigo:{evento.clave}"),
                            nivel=nivel(evento, ahora, ajustes=ajustes), bot=self.bot)
         try:
-            self.bark.enviar(push)
-        except barks.BarkError:
+            self.app.enviar(push)
+        except canales.CanalError:
             return "no-salio"
         return "enviado"
 
     def _borrar(self, fila: "Fila") -> str:
-        from lasecre import bark as barks
+        from lasecre import canales, pushes
 
         if not fila.enviado:
             return "nada"
         try:
-            self.bark.borrar(fila.bark_id or barks.id_de(fila.clave))
-        except barks.BarkError:
+            self.app.borrar(fila.bark_id or pushes.id_de(fila.clave))
+        except canales.CanalError:
             return "pendiente"
         return "borrado"
 
     def resolver(self, short_id: str) -> str | None:
-        """Pasa a `resuelto` el aviso `short_id`, solo en local, y lo quita de
-        Bark y de la app. Nunca toca la fuente (ni archiva un correo). Devuelve
+        """Pasa a `resuelto` el aviso `short_id`, solo en local, y lo quita
+        de la app. Nunca toca la fuente (ni archiva un correo). Devuelve
         lo de `emitir` (`borrado`, `nada`, `pendiente`), `ya-resuelto` o None
         si no existe."""
-        from lasecre import canales, eventos
+        from lasecre import eventos
 
         fila = self.libro.buscar(short_id)
         if fila is None:
@@ -986,24 +939,14 @@ class Repartidor:
         fila, _ = self.libro.registrar(eventos.como_evento(fila, estado="resuelto"), self.reloj())
         if fila is None:
             return "nada"
-        resultado = self._borrar(fila)
-        if fila.enviado and not isinstance(self.bark, canales.CanalEnrutado):
-            # El aviso pudo salir por la app antes de quitarla de `avisos.toml`.
-            from lasecre import bark as barks
-
-            app = self._app()
-            with contextlib.suppress(barks.BarkError):
-                if app.disponible:
-                    app.borrar(fila.bark_id or barks.id_de(fila.clave))
-        return resultado
+        return self._borrar(fila)
 
     def reintentar(self) -> int:
-        """Vuelve a mandar lo que Bark no aceptó en las últimas 6 horas.
+        """Vuelve a mandar lo que APNs no aceptó en las últimas 6 horas.
         Devuelve cuántos han salido."""
-        from lasecre import bark as barks
-        from lasecre import eventos
+        from lasecre import canales, eventos
 
-        if not self.bark.disponible:
+        if not self.app.disponible:
             return 0
         ahora = self.reloj()
         ajustes = self.ajustes
@@ -1016,8 +959,8 @@ class Repartidor:
                                                   getattr(self._regla(evento, ahora), "accion", ""),
                                                   ajustes=ajustes), ajustes)
             try:
-                self.bark.enviar(push)
-            except barks.BarkError:
+                self.app.enviar(push)
+            except canales.CanalError:
                 break  # sigue caído: la próxima pasada
             self.libro.marcar(fila.short_id, pendiente=False, enviado=True, bark_id=push["id"])
             salidos += 1

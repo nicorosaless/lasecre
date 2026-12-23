@@ -1,24 +1,26 @@
 /**
  * Un aviso entero (la hoja que se abre al tocarlo) y lo que se puede hacer con él: hecho, archivar
- * y silenciar en tu ordenador con «Deshacer»; responder y abrir el original, aquí. Sale de la
- * Bandeja v2 tal cual; la Bandeja v3 lo reutiliza.
+ * y silenciar en tu ordenador con «Deshacer»; responder y abrir el original, aquí.
  */
 import * as Haptics from "expo-haptics";
 import * as WebBrowser from "expo-web-browser";
-import { useCallback, useState } from "react";
-import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { useCallback, useRef, useState } from "react";
+import { ActivityIndicator, Linking, Pressable, Text, View } from "react-native";
 
 import type { AccionAviso, AvisoApi, OcurrenciasApi } from "../api/tipos";
-import { NOMBRE } from "../datos/demo";
-import { avisoAEntrada, mensajeParaNaru, textoPlano } from "../estado/adaptar";
-import { accionesAviso, caeALaRutaVieja, enlacesFuente, enlaceWebFuente, etiquetaAccion, textoHecho, tituloCompleto, vistaOcurrencias } from "../estado/bandeja";
+import { avisoAEntrada, etiquetaDia, mensajeParaNaru, textoPlano } from "../estado/adaptar";
+import { accionesAviso, enlacesFuente, enlaceWebFuente, etiquetaAccion, principalAviso, textoHecho, textoVarios, tituloCompleto, vistaOcurrencias } from "../estado/bandeja";
+import { elementoDeAviso, marcaDeElemento } from "../estado/bandejaVista";
 import { useAccionesPestana } from "../estado/pestana";
-import { useAccionesChatReal, useAvisos, useCargarOcurrencias, useClienteReal, useResolverAviso } from "../estado/real";
+import { useAccionesChatReal, useAvisos, useCargarOcurrencias, useClienteReal } from "../estado/real";
 import { useTema } from "../tema/apariencia";
-import { Boton, F, Ilus, toque } from "../ui/base";
+import { Boton, F, Pulsable, toque } from "../ui/base";
 import { destinoEnlace } from "../ui/enlaces";
-import { Icono } from "../ui/Icono";
-import type { ItemMenu } from "../ui/menu";
+import { Hoja } from "../ui/Hoja";
+import { Icono, type NombreIcono } from "../ui/Icono";
+import { Markdown } from "../ui/Markdown";
+import { analizar } from "../ui/markdown";
+import { MarcaFila } from "./bandeja/piezas";
 
 type FuenteAviso = Parameters<typeof enlacesFuente>[0];
 export const fuenteAviso = (a: AvisoApi): FuenteAviso => (a.fuente && typeof a.fuente === "object" ? (a.fuente as FuenteAviso) : null);
@@ -59,12 +61,11 @@ async function abrirFuenteWeb(a: AvisoApi): Promise<boolean> {
   }
 }
 
-export const ICONO_ACCION: Record<AccionAviso, ItemMenu["icono"]> = { hecho: "ok", archivar: "eyeoff", silenciar: "slash", responder: "edit", abrir: "globe" };
+export const ICONO_ACCION: Record<AccionAviso, NombreIcono> = { hecho: "ok", archivar: "eyeoff", silenciar: "slash", responder: "edit", abrir: "globe" };
 
 /** Hecho, archivar y silenciar en la caja, con «Deshacer»; responder y abrir, aquí. */
 export function useAccionesAviso(avisar: (texto: string, deshacer?: () => void) => void) {
   const cliente = useClienteReal();
-  const resolverViejo = useResolverAviso();
   const { recargar } = useAvisos();
   const { enviar } = useAccionesChatReal();
   const { setPestana } = useAccionesPestana();
@@ -82,13 +83,7 @@ export function useAccionesAviso(avisar: (texto: string, deshacer?: () => void) 
       const uid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       try {
         if (!cliente) throw new Error("sin sesión");
-        try {
-          await cliente.actuarAviso(a.id, x, uid());
-        } catch (e) {
-          // Un enlace de antes no tiene `/accion`: «Hecho» y «Archivar» van por la respuesta de siempre.
-          if (x === "silenciar" || !caeALaRutaVieja(e)) throw e;
-          await resolverViejo(a.id);
-        }
+        await cliente.actuarAviso(a.id, x, uid());
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         void recargar();
         avisar(textoHecho(x), () => {
@@ -103,7 +98,41 @@ export function useAccionesAviso(avisar: (texto: string, deshacer?: () => void) 
         avisar(x === "silenciar" ? "No he podido silenciarlo. Revisa la conexión y vuelve a probar." : "No he podido hacerlo. Revisa la conexión y vuelve a probar.");
       }
     },
-    [cliente, resolverViejo, recargar, avisar, enviar, setPestana],
+    [cliente, recargar, avisar, enviar, setPestana],
+  );
+}
+
+/** Cierra varios de una vez, uno detrás de otro, con un solo «Deshacer» para los que se han cerrado. */
+export function useCerrarVarios(avisar: (texto: string, deshacer?: () => void) => void) {
+  const cliente = useClienteReal();
+  const { recargar } = useAvisos();
+  return useCallback(
+    async (as: AvisoApi[]) => {
+      const uid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      const cerrados: string[] = [];
+      try {
+        if (!cliente) throw new Error("sin sesión");
+        for (const a of as) {
+          await cliente.actuarAviso(a.id, principalAviso(a) ?? "archivar", uid());
+          cerrados.push(a.id);
+        }
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      } catch {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+      }
+      void recargar();
+      if (!cerrados.length) return avisar("No he podido archivarlos. Revisa la conexión y vuelve a probar.");
+      const falta = as.length - cerrados.length;
+      avisar(falta ? `${textoVarios(cerrados.length)}; faltan ${falta}` : textoVarios(cerrados.length), () => {
+        toque();
+        void (async () => {
+          for (const id of cerrados) await cliente!.deshacerAviso(id, uid());
+        })()
+          .catch(() => avisar("No he podido deshacerlo del todo. Revisa la conexión y vuelve a probar."))
+          .finally(() => void recargar());
+      });
+    },
+    [cliente, recargar, avisar],
   );
 }
 
@@ -168,89 +197,98 @@ function Ocurrencias({ a, resumen }: { a: AvisoApi; resumen: string }) {
   );
 }
 
-/** El aviso entero: título completo, texto, cada ocurrencia, «Pídele a Naru», «Hecho» u «Ocultar» y «Abrir en…». */
-export function HojaAviso({ a, alCerrar, actuar }: { a: AvisoApi | null; alCerrar: () => void; actuar: (a: AvisoApi, x: AccionAviso | "naru" | "web") => Promise<void> }) {
+/** Un botón de la fila de abajo: icono y nombre corto. */
+function Accion({ icono, nombre, onPress }: { icono: NombreIcono; nombre: string; onPress: () => void }) {
   const t = useTema();
-  const [estado, setEstado] = useState<"" | "enviando">("");
-  if (!a) return null;
-  const e = avisoAEntrada(a, new Date());
-  const acciones = accionesAviso(a);
-  const nota = a.resuelto ? "" : a.cierre === "solo" ? "Se cierra solo cuando se arregle." : a.cierre === "info" ? "Es para que lo sepas; no tienes que hacer nada." : "";
-  const detalle = (a.detalle ?? "")
-    .split("\n")
-    .map((l) => textoPlano(l))
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={alCerrar}>
-      <View style={{ flex: 1, backgroundColor: t.bg }}>
-        <View style={{ flexDirection: "row", justifyContent: "flex-end", padding: 8 }}>
-          <Pressable accessibilityRole="button" onPress={alCerrar} style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: "center" }}>
-            <Text style={{ color: t.acc, fontWeight: "600", fontSize: 17 }}>Cerrar</Text>
-          </Pressable>
-        </View>
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40, gap: 14 }}>
-          <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
-            <Ilus n={e.ilus} />
-            <Text style={[F.apoyo, { color: t.t2, flex: 1 }]}>
-              {[a.grupo_nombre || null, e.hora, a.resuelto ? "Resuelto" : null].filter(Boolean).join(" · ")}
-            </Text>
-          </View>
-          {e.urgente && !a.resuelto ? (
-            <Text style={[F.apoyo, { color: t.hot, fontWeight: "600", marginBottom: -8 }]}>● Urgente</Text>
-          ) : null}
-          <Text accessibilityRole="header" selectable style={{ fontSize: 22, lineHeight: 28, fontWeight: "700", color: t.t1 }}>
-            {tituloCompleto(a)}
-          </Text>
-          {e.cuerpo ? <Text selectable style={[F.p14, { color: t.t1, fontSize: 16, lineHeight: 22 }]}>{e.cuerpo}</Text> : null}
-          {detalle && detalle !== e.cuerpo ? (
-            <Text selectable style={[F.p14, { color: t.t2 }]}>
-              {detalle}
-            </Text>
-          ) : null}
-          {e.veces ? <Ocurrencias a={a} resumen={e.veces} /> : null}
-          <View style={{ gap: 10, marginTop: 8 }}>
-            <Boton
-              icono="chat"
-              onPress={() => {
-                alCerrar();
-                void actuar(a, "naru");
-              }}
-            >
-              {`Pídele a ${NOMBRE} que lo mire`}
-            </Boton>
-            {nota ? (
-              <View style={{ flexDirection: "row", gap: 8, alignItems: "center", marginTop: 4 }}>
-                <Icono n="info" size={16} color={t.t2} />
-                <Text style={[F.apoyo, { color: t.t2, flex: 1 }]}>{nota}</Text>
-              </View>
-            ) : null}
-            {acciones.map((x) => (
-              <Boton
-                key={x}
-                tipo="sec"
-                icono={ICONO_ACCION[x]}
-                disabled={estado === "enviando"}
-                onPress={() => {
-                  if (x === "abrir") return void actuar(a, x);
-                  setEstado("enviando");
-                  alCerrar();
-                  void actuar(a, x);
-                }}
-              >
-                {etiquetaAccion(x, a)}
-              </Boton>
-            ))}
-            {acciones.includes("abrir") && enlaceWebFuente(fuenteAviso(a)) ? (
-              <Boton tipo="sec" icono="globe" disabled={estado === "enviando"} onPress={() => void actuar(a, "web")}>
-                Abrir en Safari
-              </Boton>
-            ) : null}
-          </View>
-        </ScrollView>
-      </View>
-    </Modal>
+    <Pulsable onPress={onPress} radio={18} label={nombre} style={{ flex: 1, minHeight: 64, borderRadius: 18, backgroundColor: t.btn2, alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 4 }}>
+      <Icono n={icono} size={21} color={t.t1} />
+      <Text numberOfLines={1} style={{ fontSize: 13, lineHeight: 17, fontWeight: "500", color: t.t1 }}>
+        {nombre}
+      </Text>
+    </Pulsable>
   );
 }
 
+const CORTO: Record<AccionAviso, string> = { hecho: "Hecho", archivar: "Archivar", silenciar: "Silenciar", responder: "Responder", abrir: "Abrir" };
+
+/**
+ * El aviso entero: quién y cuándo, por qué te toca, de qué va y el texto. Abajo, lo más útil en
+ * grande (preparar la respuesta, abrir el correo o pasárselo a la secre) y lo demás en una fila.
+ */
+export function HojaAviso({ a, alCerrar, actuar }: { a: AvisoApi | null; alCerrar: () => void; actuar: (a: AvisoApi, x: AccionAviso | "naru" | "web") => Promise<void> }) {
+  const t = useTema();
+  // al cerrarse se sigue viendo mientras baja
+  const ultimo = useRef(a);
+  if (a) ultimo.current = a;
+  const v = ultimo.current;
+  if (!v) return null;
+  const ahora = new Date();
+  const e = elementoDeAviso(v, ahora);
+  const { cuerpo, veces } = avisoAEntrada(v, ahora);
+  const acciones = accionesAviso(v);
+  const pronto = !!e.vence && e.vence.getTime() - ahora.getTime() < 24 * 3_600_000;
+  const nota = v.resuelto ? "Ya está resuelto." : v.cierre === "solo" ? "Se cierra solo cuando se arregle." : "";
+  const detalle = (v.detalle ?? "").trim();
+  const repetido = !detalle || textoPlano(detalle) === cuerpo || textoPlano(detalle) === e.asunto;
+  const hacer = (x: AccionAviso | "naru" | "web") => {
+    if (x !== "abrir" && x !== "web") alCerrar();
+    void actuar(v, x);
+  };
+  const principal: AccionAviso | "naru" = e.pideRespuesta && acciones.includes("responder") ? "responder" : e.origen === "correo" && acciones.includes("abrir") ? "abrir" : "naru";
+  const nombrePrincipal = principal === "responder" ? "Prepárame la respuesta" : principal === "abrir" ? etiquetaAccion("abrir", v) : "Pásaselo a la secre";
+  const resto = acciones.filter((x) => x !== principal);
+  return (
+    <Hoja
+      visible={!!a}
+      alCerrar={alCerrar}
+      cabecera={
+        <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
+          <MarcaFila marca={marcaDeElemento(e)} size={44} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text numberOfLines={1} style={{ fontSize: 16, lineHeight: 21, fontWeight: "600", color: t.t1 }}>
+              {e.quien}
+            </Text>
+            <Text style={{ fontSize: 14, lineHeight: 19, color: t.t2 }}>{e.cuando ? etiquetaDia(e.cuando.getTime(), ahora) : ""}</Text>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Cerrar" hitSlop={8} onPress={alCerrar} style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: t.btn2, alignItems: "center", justifyContent: "center" }}>
+            <Icono n="close" size={17} color={t.t1} />
+          </Pressable>
+        </View>
+      }
+      pie={
+        <View style={{ gap: 10 }}>
+          <Boton tipo="pri" icono={principal === "naru" ? "chat" : principal === "responder" ? "chispa" : "env"} style={{ flex: 0, minHeight: 50, borderRadius: 25 }} onPress={() => hacer(principal)}>
+            {nombrePrincipal}
+          </Boton>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            {resto.map((x) => (
+              <Accion key={x} icono={ICONO_ACCION[x]} nombre={CORTO[x]} onPress={() => hacer(x)} />
+            ))}
+            {principal === "naru" ? null : <Accion icono="chat" nombre="La secre" onPress={() => hacer("naru")} />}
+          </View>
+        </View>
+      }
+    >
+      <View key={v.id} style={{ gap: 12, paddingTop: 4 }}>
+        {e.motivo && !v.resuelto ? <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "500", color: pronto ? t.hot : t.t2, marginBottom: -6 }}>{e.motivo}</Text> : null}
+        <Text accessibilityRole="header" selectable style={{ fontSize: 22, lineHeight: 28, fontWeight: "600", color: t.t1 }}>
+          {e.asunto}
+        </Text>
+        {cuerpo && cuerpo !== e.asunto ? (
+          <Text selectable style={{ fontSize: 17, lineHeight: 24, color: t.t1 }}>
+            {cuerpo}
+          </Text>
+        ) : null}
+        {repetido ? null : <Markdown bloques={analizar(detalle)} color={t.t2} />}
+        {veces ? <Ocurrencias a={v} resumen={veces} /> : null}
+        {nota ? <Text style={{ fontSize: 14, lineHeight: 19, color: t.t2 }}>{nota}</Text> : null}
+        {acciones.includes("abrir") && enlaceWebFuente(fuenteAviso(v)) ? (
+          <Pressable accessibilityRole="link" onPress={() => hacer("web")} style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}>
+            <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "500", color: t.t2, textDecorationLine: "underline" }}>Abrirlo en Safari</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </Hoja>
+  );
+}

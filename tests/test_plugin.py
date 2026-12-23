@@ -733,23 +733,22 @@ class CanalCron:
 @pytest.fixture
 def envio(modulo, tmp_path, monkeypatch):
     """Un Bark falso, una Bot API falsa y un job de cron fingido (plan-secre-bark)."""
-    from lasecre import avisos, bark
-    from tests.bark_falso import CLAVE, BarkFalso
+    from lasecre import avisos
+    from tests.app_falsa import AppFalsa
 
-    servidor = BarkFalso()
+    servidor = AppFalsa()
     canal = CanalCron()
     reloj = {"ahora": A_LAS_10}
     monkeypatch.setenv("SECRETARIA_RAIZ_ESTADO", str(tmp_path / "estado"))
     monkeypatch.setattr(modulo, "ahora_utc", lambda: reloj["ahora"])
     monkeypatch.setattr(modulo, "_repartidor", lambda raiz: avisos.Repartidor(
-        raiz, reloj=lambda: reloj["ahora"], bark=bark.Bark(bark.Config(servidor.url, CLAVE)),
+        raiz, reloj=lambda: reloj["ahora"], app=servidor,
         telegram=canal, reflejo=lambda *_: True, bot="secre_bot", reglas=[]))
     jobs = {"f53814111beb": {"id": "f53814111beb", "name": "recordatorio de la entrega",
                              "deliver": "telegram"}}
     monkeypatch.setattr(modulo, "_job_de_cron", jobs.get)
-    yield types.SimpleNamespace(bark=servidor, canal=canal, jobs=jobs, reloj=reloj,
+    yield types.SimpleNamespace(app=servidor, canal=canal, jobs=jobs, reloj=reloj,
                                 raiz=tmp_path / "estado")
-    servidor.cerrar()
 
 
 def test_register_engancha_la_entrega_de_avisos(modulo, tmp_path, monkeypatch, clarify):
@@ -764,21 +763,21 @@ def test_un_cron_que_calla_no_manda_nada(modulo, envio):
     for silencio in ("[SILENT]", "  [silent]\n", "NO_REPLY"):
         assert modulo.entregar_aviso_de_cron(
             response_text=silencio, session_id=SESION_CRON, platform="cron") is None
-    assert envio.bark.recibidos == [] and envio.canal.envios == []
+    assert envio.app.recibidos == [] and envio.canal.envios == []
 
 
 def test_fuera_del_cron_no_se_toca_la_respuesta(modulo, envio):
     assert modulo.entregar_aviso_de_cron(
         response_text="hola", session_id="20261008_194546_0a0194",
         platform="telegram") is None
-    assert envio.bark.recibidos == []
+    assert envio.app.recibidos == []
 
 
 def test_un_cron_que_no_va_a_telegram_se_deja_como_esta(modulo, envio):
     envio.jobs["f53814111beb"]["deliver"] = "local"
     assert modulo.entregar_aviso_de_cron(
         response_text="informe", session_id=SESION_CRON, platform="cron") is None
-    assert envio.bark.recibidos == []
+    assert envio.app.recibidos == []
 
 
 def test_si_el_reparto_del_cron_falla_queda_en_la_bandeja_y_no_va_a_telegram(
@@ -795,7 +794,7 @@ def test_si_el_reparto_del_cron_falla_queda_en_la_bandeja_y_no_va_a_telegram(
     assert modulo.entregar_aviso_de_cron(
         response_text="YA: te escribe Laura", session_id=SESION_CRON, platform="cron") == "[SILENT]"
     assert envio.canal.envios == []
-    [push] = envio.bark.descifrados()
+    [push] = envio.app.recibidos
     assert "correo-importante" in push["title"]
 
 
@@ -806,7 +805,7 @@ def test_si_ni_siquiera_hay_repartidor_el_cron_calla_igual(modulo, envio, monkey
     monkeypatch.setattr(modulo, "_repartidor", roto)
     assert modulo.entregar_aviso_de_cron(
         response_text="recuerda la entrega", session_id=SESION_CRON, platform="cron") == "[SILENT]"
-    assert envio.canal.envios == [] and envio.bark.recibidos == []
+    assert envio.canal.envios == [] and envio.app.recibidos == []
 
 
 def test_cron_correo_dispara_repaso_inmediato_si_hay_plazo_corto(modulo, envio, monkeypatch):
@@ -1057,7 +1056,7 @@ def test_el_aviso_de_whatsapp_guarda_las_decisiones_y_quita_la_linea(modulo, env
         response_text="YA: irene te pregunta si mañana a las 10 vas a la práctica, ¿le dices algo?\nIMPORTANTES: m1",
         session_id=SESION_CRON, platform="cron")
     assert salida == "[SILENT]"
-    assert [p["title"] for p in envio.bark.descifrados()] == [
+    assert [p["title"] for p in envio.app.recibidos] == [
         "irene te pregunta si mañana a las 10 vas a la práctica, ¿le dices algo?"]
     filas = [json.loads(l) for l in (estado / "whatsapp-decisiones.jsonl").read_text().splitlines()]
     assert [(f["etiqueta"], f["importante"]) for f in filas] == [("m1", True), ("m2", False)]
@@ -1073,7 +1072,7 @@ def test_un_silencio_de_whatsapp_cuenta_como_ninguno_importante(modulo, envio, m
     for respuesta in ("[SILENT]", "[SILENT]\nIMPORTANTES: -"):
         assert modulo.entregar_aviso_de_cron(response_text=respuesta, session_id=SESION_CRON,
                                              platform="cron") == "[SILENT]"
-    assert envio.bark.recibidos == []
+    assert envio.app.recibidos == []
     filas = [json.loads(l) for l in (estado / "whatsapp-decisiones.jsonl").read_text().splitlines()]
     assert filas == [{"pasada": 4, "etiqueta": "m1", "chat": "g@g.us", "id": "b", "importante": False, "origen": "llm"}]
 
@@ -1133,7 +1132,7 @@ def test_un_recordatorio_que_pidio_dueno_va_a_bark_agenda(modulo, envio):
     salida = modulo.entregar_aviso_de_cron(
         response_text="recuerda llevar el portátil", session_id=SESION_CRON, platform="cron")
     assert salida == "[SILENT]" and envio.canal.envios == []
-    [push] = envio.bark.descifrados()
+    [push] = envio.app.recibidos
     assert push["group"] == "agenda" and push["title"] == "recuerda llevar el portátil"
 
 
@@ -1141,7 +1140,7 @@ def test_de_noche_sale_en_passive(modulo, envio):
     envio.reloj["ahora"] = A_LAS_2
     modulo.entregar_aviso_de_cron(response_text="llama a ana", session_id=SESION_CRON,
                                   platform="cron")
-    assert envio.bark.descifrados()[0]["level"] == "passive"
+    assert envio.app.recibidos[0]["level"] == "passive"
 
 
 def test_el_correo_va_linea_a_linea_a_su_grupo(modulo, envio):
@@ -1150,7 +1149,7 @@ def test_el_correo_va_linea_a_linea_a_su_grupo(modulo, envio):
         response_text="YA TÉCNICO: github avisa de un token que caduca\nYA: ana te pide la memoria",
         session_id=SESION_CRON, platform="cron")
     assert salida == "[SILENT]"
-    assert [p["group"] for p in envio.bark.descifrados()] == ["ci", "correo"]
+    assert [p["group"] for p in envio.app.recibidos] == ["ci", "correo"]
 
 
 def test_el_buenos_dias_va_al_chat_de_la_secre_y_sus_plazos_a_agenda(modulo, envio):
@@ -1165,7 +1164,7 @@ def test_el_buenos_dias_va_al_chat_de_la_secre_y_sus_plazos_a_agenda(modulo, env
     assert envio.canal.envios == []
     [texto] = [e["texto"] for e in chat_app.DiarioChat(envio.raiz).desde(0)]
     assert "clase a las 10" in texto and "PLAZO" not in texto and "De anoche" not in texto
-    [push] = envio.bark.descifrados()
+    [push] = envio.app.recibidos
     assert push["group"] == "agenda" and push["level"] == "timeSensitive"
     assert push["title"] == "entrega de SBC hoy a las 23:59: súbela (Racó)"
 
@@ -1175,7 +1174,7 @@ def test_lo_informativo_va_a_bark_sin_encender_la_pantalla(modulo, envio, cron):
     envio.jobs["f53814111beb"]["name"] = cron
     modulo.entregar_aviso_de_cron(response_text="esta semana 9 h de 14", session_id=SESION_CRON,
                                   platform="cron")
-    [push] = envio.bark.descifrados()
+    [push] = envio.app.recibidos
     assert push["group"] == "equnovo" and push["level"] == "passive"
     from lasecre import eventos
 
@@ -1207,7 +1206,7 @@ def test_el_fin_de_una_vigilancia_es_un_evento_t3(secretaria, envio):
     v = secretaria.almacen.resolver_vigilancia(v.id, EstadoVigilancia.HECHA, A_LAS_10, "terminó")
     secretaria.rutas = Rutas(raiz_estado=envio.raiz)
     assert secretaria._avisar_fin(v, None)
-    [push] = envio.bark.descifrados()
+    [push] = envio.app.recibidos
     assert push["group"] == "t3" and push["title"] == "Terminó: «tests»."
 
 

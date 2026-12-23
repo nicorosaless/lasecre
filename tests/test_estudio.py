@@ -141,15 +141,6 @@ def test_empujon_al_empezar_insistir_y_al_acabar(tmp_path):
     assert hoy.isoformat() in "".join(estado)
 
 
-def test_si_dice_que_empieza_no_se_insiste(tmp_path):
-    d = Diario(tmp_path / "s.jsonl")
-    estado: dict = {}
-    ctx = dict(tema="B1", diario=d, estado=estado)
-    estudio.empujon(h("2026-10-13", "16:58"), [BLOQUE], **ctx)
-    estudio.marcar_empezado(estado, BLOQUE["id"])
-    assert estudio.empujon(h("2026-10-13", "17:25"), [BLOQUE], **ctx) is None
-
-
 def test_segundo_dia_a_cero_salta_por_la_tarde(tmp_path):
     d = Diario(tmp_path / "s.jsonl")
     d.registrar(h("2026-10-12", "18:00"), 60, "x")   # lunes sí, martes 13 no

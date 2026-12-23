@@ -1,4 +1,4 @@
-"""CI en rojo que vuelve a verde: el aviso se borra solo (plan-secre-bark, punto 11).
+"""CI en rojo que vuelve a verde: el aviso se borra solo.
 
 Un fallo de GitHub Actions es un evento `ci` con `repo`, `rama` y `workflow`
 en el contexto (`productores.evento_de_actions`). Suena una vez por repo +
@@ -6,7 +6,7 @@ rama + workflow y lo repetido edita «×N». `sondear`, que corre en cada pasada
 del timer de hilos y como mucho cada `INTERVALO`, mira con `gh run list` la
 última ejecución de cada uno de esos eventos abiertos: si terminó en verde
 después del primer fallo, emite el evento `resuelto` y el repartidor borra la
-notificación de Bark (`delete`).
+notificación de la app (`delete`).
 
 `gh` usa la sesión de GitHub de la caja. Un repo al que no llega (`gh` falla)
 se salta y se vuelve a mirar en la siguiente vuelta.

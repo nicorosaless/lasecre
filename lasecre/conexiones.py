@@ -70,7 +70,6 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "cliproxy": ("daemon", "`systemctl --user status cli-proxy-api`; la clave es `CLIPROXY_API_KEY` "
                  "del .env del perfil."),
     "antigravity": ("daemon", "`systemctl --user restart secretaria-upc-antigravity`."),
-    "bark": ("api", "Revisa el `bark.env` (BARK_URL y BARK_CIFRADO_CLAVE; `SECRETARIA_BARK_ENV`)."),
     "telegram": ("api", "Revisa `TELEGRAM_BOT_TOKEN` en el .env del perfil (lo da @BotFather)."),
 }
 
@@ -186,12 +185,16 @@ def limpiar(texto: str) -> str:
 # --- fichero ------------------------------------------------------------------------
 
 
+# Ya no existen: lo que quede apuntado de ellas no se enseña ni se vuelve a guardar.
+RETIRADAS = frozenset({"bark"})
+
+
 def leer(ruta: Path | None = None) -> dict[str, dict]:
     """`nombre -> entrada`. Sin fichero, o roto, vacío: nunca tumba a quien lee."""
     try:
         datos = json.loads((ruta or ruta_inventario()).read_text(encoding="utf-8"))
         filas = datos["conexiones"]
-        return {n: e for n, e in filas.items() if isinstance(e, dict)} if isinstance(filas, dict) else {}
+        return {n: e for n, e in filas.items() if isinstance(e, dict) and n not in RETIRADAS} if isinstance(filas, dict) else {}
     except (OSError, ValueError, KeyError, TypeError):
         return {}
 
@@ -293,7 +296,6 @@ PARA_LA_APP: dict[str, tuple[str, str, str | None, str]] = {
     "enlace_t3": ("Enlace con el móvil", "enlace", None, "servicio"),
     "cliproxy": ("Proxy de modelos", "proxy_modelos", None, "servicio"),
     "antigravity": ("Antigravity", "antigravity", None, "servicio"),
-    "bark": ("Avisos push", "bark", None, "servicio"),
 }
 
 # El estado en palabras para la persona, y si le toca hacer algo. `accion` es para el modelo.
@@ -440,6 +442,6 @@ def pendientes_de_aviso(inventario: Mapping[str, Mapping] | Iterable[Mapping],
 
 
 def resumen(ruta: Path | None = None) -> list[dict]:
-    """Lista lista para JSON, lo roto primero: la lee la web."""
+    """Lista lista para JSON, lo roto primero."""
     filas = [{**e, "accion": accion(e)} for e in leer(ruta).values()]
     return sorted(filas, key=lambda e: (not e.get("abierto"), not e.get("clase_error"), e.get("nombre", "")))

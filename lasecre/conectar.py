@@ -102,11 +102,6 @@ def _toolkit(c: Mapping) -> str:
     return str((c.get("toolkit") or {}).get("slug") or "")
 
 
-def enlace_legado(cliente, app: str, alias: str | None = None, volver: str | None = None) -> str:
-    """El enlace de consentimiento con la configuración de la CLI (solo la URL)."""
-    return enlace_legado_cuenta(cliente, app, alias, volver)[0]
-
-
 def enlace_legado_cuenta(cliente, app: str, alias: str | None = None, volver: str | None = None, *,
                          crear_gestionado: bool = False) -> tuple[str, str | None]:
     """(enlace de consentimiento, id de la cuenta que queda INITIATED) con la configuración
@@ -212,7 +207,7 @@ PROPIAS: tuple[tuple[str, str, str, str, str, str, tuple[str, ...]], ...] = (
      "Se configura en tu ordenador con un bot propio.", ("telegram",)),
     ("ordenador", "Tu ordenador", "ordenador", "Tu ordenador",
      "Es donde vive la secre: guarda tus sesiones, lee por ti y te manda los avisos.",
-     "Se configura en tu ordenador.", ("enlace_t3", "cliproxy", "antigravity", "bark")),
+     "Se configura en tu ordenador.", ("enlace_t3", "cliproxy", "antigravity")),
 )
 
 

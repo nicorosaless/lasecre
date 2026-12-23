@@ -832,17 +832,6 @@ class Narrador:
             pass
 
 
-# Compatibilidad: `evals/estilo/muestra.py` (fase C, en paralelo) aún pinta las
-# muestras con estos dos. Cuando pase a `pintar`, se quitan.
-SIGO = "sigo con ello"
-
-
-def _texto(lineas: list[str]) -> str:
-    if not lineas:
-        return ""
-    return pintar([(f, None, None) for f in lineas], cerrado=False)[1]
-
-
 def _cierre(turno: _Turno) -> str:
     """«gpt-6.2-sol · 9,1 s de modelo · 12.345 tokens · 1 reintento»."""
     if not turno.modelos and not turno.tokens:

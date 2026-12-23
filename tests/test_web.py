@@ -4,14 +4,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from tests import privado
 
 from lasecre.dosfa import Codigo
 from lasecre.permisos import Accion
 from lasecre.pw import PwError
 from lasecre.credenciales import Credencial, Credenciales
 from lasecre.web import (
-    PERFILES,
     SELECTOR_CODIGO,
     Web,
     es_sensible,

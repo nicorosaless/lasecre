@@ -27,9 +27,9 @@ import json
 import re
 import secrets
 import unicodedata
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 from lasecre.instancia import zona_local
 
 CIERRES = ("tu", "solo", "info")
@@ -92,6 +92,32 @@ def hilo_gmail(fila) -> str:
     return str(ctx.get("gmail_hilo") or "")
 
 
+# Buzones que no lee nadie: ni se les contesta ni «piden respuesta», aunque sean un hilo de correo.
+_BUZON_AUTOMATICO = re.compile(
+    r"\b(?:no|not|do[-_. ]?not)[-_. ]?(?:reply|responder|respongueu|contestar|contesteu)\b|\bnoreply|"
+    r"\b(?:notifications?|notify|newsletter|mailer(?:-daemon)?|postmaster|alerts?|updates?|marketing)@|"
+    r"@(?:news|newsletter|updates?|notify|notifications?|email|mailing|marketing)\.", re.I)
+# Que un correo se pueda contestar no quiere decir que espere respuesta: tiene que pedir algo.
+_PIDE_ALGO = re.compile(
+    r"\?|\b(?:te|os) (?:pide|piden|pregunta|preguntan|propone|proponen|invita|invitan)\b|"
+    r"\b(?:espera|esperan) (?:tu|una|vuestra) (?:respuesta|confirmación|contestación)\b|"
+    r"\b(?:confirma|contesta|responde|contéstale|respóndele)\b", re.I)
+
+
+def buzon_automatico(de: str) -> bool:
+    return bool(_BUZON_AUTOMATICO.search(de or ""))
+
+
+def _pide_respuesta(fila, acciones: list[str]) -> bool:
+    """Lo que diga quien lo emitió (`pide_respuesta` en el contexto). Si no dice nada: un
+    correo de una persona que pide algo. Un seguimiento espera a otro, no a ti."""
+    pide = _ctx(fila).get("pide_respuesta")
+    if isinstance(pide, bool):
+        return pide
+    return ("responder" in acciones and fila.origen != ORIGEN_SEGUIMIENTO
+            and bool(_PIDE_ALGO.search(f"{fila.titulo or ''} {fila.resumen or ''}")))
+
+
 def acciones_de(fila, *, resuelto: bool, fuente: dict | None) -> list[str]:
     """Lo que se puede hacer con el aviso, la principal primero."""
     abrir = ["abrir"] if fuente and (fuente.get("url") or fuente.get("app")) else []
@@ -99,7 +125,7 @@ def acciones_de(fila, *, resuelto: bool, fuente: dict | None) -> list[str]:
         return abrir
     cierre = cierre_de(fila)
     fuera = ["hecho" if cierre == "tu" else "archivar", "silenciar"]
-    if cierre == "tu" and hilo_gmail(fila):
+    if cierre == "tu" and hilo_gmail(fila) and not buzon_automatico(str(_ctx(fila).get("de") or "")):
         fuera.append("responder")
     return fuera + abrir
 
@@ -113,6 +139,8 @@ ORIGEN_APP_POR_GRUPO = {"correo": "correo", "cuentas": "correo", "caja": "sistem
                         "ci": "sistema", "t3": "sistema"}
 ORIGEN_APP_POR_PRODUCTOR = {"whatsapp": "mensajes", "calendario": "calendario",
                             "eventos-semana": "calendario"}
+# Los seguimientos (`lasecre.lazos`): algo tuyo que espera a otro.
+ORIGEN_SEGUIMIENTO = "lazos"
 _ZONA = zona_local()
 _DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 _MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
@@ -132,12 +160,20 @@ def origen_app(fila) -> str:
         return propio.strip()
     if fila.origen in ORIGEN_APP_POR_PRODUCTOR:
         return ORIGEN_APP_POR_PRODUCTOR[fila.origen]
+    if ctx.get("gmail_mensaje") and ctx.get("de"):
+        return "correo"      # un correo clasificado en «CI» sigue siendo un correo
     return ORIGEN_APP_POR_GRUPO.get(fila.grupo, fila.origen or "otro")
 
 
-def _fuente_legible(fuente) -> str:
+_FUENTE_TECNICA = re.compile(r"^\w+:\S+$")      # una URL o «campus:nombre_de_funcion»
+
+
+def _fuente_legible(fuente, nombre_visible="") -> str:
+    """El nombre que lee la persona. Una URL o el nombre de una función no lo son: `nombre_visible`."""
     if isinstance(fuente, str):
-        return " ".join(fuente.split())[:80]
+        texto = " ".join(fuente.split())[:80]
+        visible = " ".join(str(nombre_visible or "").split())[:80]
+        return visible if visible and _FUENTE_TECNICA.match(texto) else texto
     if isinstance(fuente, dict):
         nombre = fuente.get("nombre") or _FUENTE_PLAZO.get(str(fuente.get("fuente") or ""))
         return " ".join(str(nombre or "").split())[:80]
@@ -158,11 +194,12 @@ def plazo_de(fila) -> dict:
                        ctx.get("plazo_confirmado")))
     for vence, fuente, confirmado in candidatos:
         fecha = eventos._fecha(vence)
-        nombre = _fuente_legible(fuente)
+        nombre = _fuente_legible(fuente, ctx.get("fuente_nombre"))
         if fecha is not None and nombre:
             return {"vence": fecha.replace(microsecond=0).isoformat(), "vence_fuente": nombre,
                     "plazo_confirmado": confirmado is True}
-    if fila.grupo in ("correo", "agenda"):
+    # «Lo cierro solo en 7 días», de un seguimiento, no es un plazo tuyo.
+    if fila.grupo in ("correo", "agenda") and fila.origen != ORIGEN_SEGUIMIENTO:
         try:
             from lasecre import productores
 
@@ -203,6 +240,31 @@ def _quien(fila, de: str, plazo: dict) -> str:
     return ""
 
 
+# Lo que un seguimiento escribe delante del asunto. En la lista ya se ve que es un seguimiento.
+_DELANTE = re.compile(r"^(?:¿Lo cerramos o insistimos\?|Una semana más sin movimiento:|Sin respuesta:|(?:re|rv|fwd?):)\s*", re.I)
+_SIN_RESPUESTA_EN = re.compile(r"^Sin respuesta en «(.+)»$")
+_FIRMA = re.compile(r"\s*\(aviso de (?:Naru|la secre)\)\.?$", re.I)
+
+
+def asunto_de(fila) -> str:
+    """De qué va, para la lista: sin lo que se repite en todos los de su clase. Vacío si el
+    título ya vale tal cual."""
+    from lasecre import pagina_aviso
+
+    entero = pagina_aviso.titulo_entero(pagina_aviso.titulo_humano(fila.titulo)[0], fila.resumen or "")
+    texto = _FIRMA.sub("", entero).strip()
+    if fila.origen == ORIGEN_SEGUIMIENTO:
+        while (corto := _DELANTE.sub("", texto)) != texto:
+            texto = corto
+        dentro = _SIN_RESPUESTA_EN.match(texto)
+        while dentro and (corto := _DELANTE.sub("", dentro[1])) != dentro[1]:
+            dentro = _SIN_RESPUESTA_EN.match(f"Sin respuesta en «{corto}»")
+        texto = dentro[1] if dentro else texto
+    if not texto or texto == entero:
+        return ""
+    return texto[:1].upper() + texto[1:]
+
+
 def campos_v3(fila, *, resuelto: bool, acciones: list[str], de: str, leido_en: str | None,
               ahora: datetime, regla: str = "") -> dict:
     """`leido`, `pide_respuesta`, `vigilando`, `tema`, `importante`, `motivo`,
@@ -217,21 +279,20 @@ def campos_v3(fila, *, resuelto: bool, acciones: list[str], de: str, leido_en: s
     ctx = _ctx(fila)
     leido_momento = eventos._fecha(leido_en) if leido_en else None
     leido = leido_momento is not None and leido_momento >= fila.ultima.replace(microsecond=0)
-    pide = ctx.get("pide_respuesta")
-    pide_respuesta = (pide is True or (pide is None and "responder" in acciones)) and not resuelto
+    pide_respuesta = _pide_respuesta(fila, acciones) and not resuelto
     vigilando = ctx.get("vigilando") is True and not resuelto
     plazo = plazo_de(fila)
+    vence = eventos._fecha(plazo["vence"]) if plazo["vence"] else None
     importante = ctx.get("importante")
     if not isinstance(importante, bool) and regla:
         importante = regla == "subir"
     if not isinstance(importante, bool):
         importante = (fila.urgencia in ("alta", "critica") or pide_respuesta or vigilando
-                      or bool(ctx.get("trigger")))
+                      or bool(ctx.get("trigger"))) and not (vence is not None and vence < ahora)
     tema = ctx.get("tema") if isinstance(ctx.get("tema"), str) and ctx.get("tema").strip() else None
     motivo = ctx.get("motivo") if isinstance(ctx.get("motivo"), str) else ""
     if not motivo:
         primero = ""
-        vence = eventos._fecha(plazo["vence"]) if plazo["vence"] else None
         if vence is not None and not resuelto:
             dia = fecha_entera(vence, ahora)
             primero = (f"Venció {dia}" if vence < ahora else
@@ -244,7 +305,7 @@ def campos_v3(fila, *, resuelto: bool, acciones: list[str], de: str, leido_en: s
             primero = "Lo estaba vigilando"
         quien = _quien(fila, de, plazo)
         motivo = " · ".join(p for p in (primero, quien) if p)
-    return {"leido": leido, "pide_respuesta": pide_respuesta, "vigilando": vigilando,
+    return {"asunto": asunto_de(fila), "leido": leido, "pide_respuesta": pide_respuesta, "vigilando": vigilando,
             "tema": tema, "importante": importante, "motivo": motivo, **plazo,
             "origen": origen_app(fila), "productor": fila.origen}
 
@@ -311,13 +372,15 @@ def _quitar_regla(regla) -> bool:
 
 
 def resolver(libro, fila):
-    """Pasa el aviso a `resuelto` en `eventos.sqlite3` (ni Gmail ni canales)."""
+    """Pasa el aviso a `resuelto` en `eventos.sqlite3` (ni Gmail ni canales). Apunta de cuándo
+    era: cerrarlo le pone la fecha de ahora, y al deshacer tiene que volver a su día."""
     from lasecre import eventos
 
     if fila.estado == "resuelto":
         return fila
-    resuelta, _ = libro.registrar(eventos.como_evento(fila, estado="resuelto"),
-                                  datetime.now(timezone.utc))
+    evento = eventos.como_evento(fila, estado="resuelto")
+    evento = replace(evento, contexto={**(evento.contexto or {}), "ultima_abierto": fila.ultima.isoformat()})
+    resuelta, _ = libro.registrar(evento, datetime.now(timezone.utc))
     return resuelta or fila
 
 
@@ -325,7 +388,7 @@ def actuar(raiz: Path, short_id: str, accion: str, *, origen: str = "app",
            uid: str | None = None) -> tuple[dict, object | None]:
     """Hace `accion` (`hecho`, `archivar`, `silenciar`, `leido` o `deshacer`) sobre el aviso.
     Devuelve `(respuesta, fila resuelta o None)`: con la fila, el que llama la
-    quita de Bark y de la app. `KeyError` si no existe; `AccionNoPermitida` si
+    quita de la app. `KeyError` si no existe; `AccionNoPermitida` si
     no cabe. Idempotente por `uid`."""
     from lasecre import eventos, pagina_aviso, reglas_avisos
 

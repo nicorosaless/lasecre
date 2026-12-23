@@ -202,32 +202,12 @@ export function textoPlano(md: string): string {
 }
 
 export type CategoriaAviso = "sistema" | "correo" | "agenda" | "cuentas" | "proyectos" | "otros";
-export type FiltroBandeja = "todo" | "para_ti" | CategoriaAviso;
 
 const CATEGORIA: Record<string, CategoriaAviso> = { caja: "sistema", ci: "sistema", t3: "sistema", correo: "correo", agenda: "agenda", cuentas: "cuentas", equnovo: "proyectos" };
-const NOMBRE_CATEGORIA: Record<CategoriaAviso, string> = { sistema: "Sistema", correo: "Correo", agenda: "Agenda", cuentas: "Cuentas", proyectos: "Proyectos", otros: "Otros" };
 const ILUS_CATEGORIA: Record<CategoriaAviso, Ilustracion> = { sistema: "servidor", correo: "correo", agenda: "agenda", cuentas: "candado", proyectos: "grupo", otros: "bustia" };
 
 export function categoriaAviso(grupo: string): CategoriaAviso {
   return CATEGORIA[grupo] ?? "otros";
-}
-
-export function filtrarAvisos(avisos: readonly AvisoApi[], f: FiltroBandeja): AvisoApi[] {
-  if (f === "todo") return [...avisos];
-  if (f === "para_ti") return avisos.filter((a) => categoriaAviso(a.grupo) !== "sistema");
-  return avisos.filter((a) => categoriaAviso(a.grupo) === f);
-}
-
-/** Los filtros de arriba: «Todo», «Para ti» (lo que no es de la caja) y cada categoría con algo. */
-export function chipsBandeja(avisos: readonly AvisoApi[]): { clave: FiltroBandeja; etiqueta: string; cuenta: number }[] {
-  const fuera: { clave: FiltroBandeja; etiqueta: string; cuenta: number }[] = [{ clave: "todo", etiqueta: "Todo", cuenta: avisos.length }];
-  const paraTi = filtrarAvisos(avisos, "para_ti").length;
-  if (paraTi) fuera.push({ clave: "para_ti", etiqueta: "Para ti", cuenta: paraTi });
-  for (const c of Object.keys(NOMBRE_CATEGORIA) as CategoriaAviso[]) {
-    const n = filtrarAvisos(avisos, c).length;
-    if (n) fuera.push({ clave: c, etiqueta: NOMBRE_CATEGORIA[c], cuenta: n });
-  }
-  return fuera;
 }
 
 /** «7 veces hoy», «3 veces desde ayer», «2 veces desde el lunes 7 de diciembre». */

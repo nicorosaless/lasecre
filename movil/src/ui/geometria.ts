@@ -16,12 +16,6 @@ export function subidaCompositor(teclado: number, abajoEnReposo: number, margen 
 
 export type PosTramo = "sola" | "primera" | "media" | "ultima";
 
-/** Dónde cae la fila `i` de `n` en un plano partido para una lista virtualizada. */
-export function posTramo(i: number, n: number): PosTramo {
-  if (n <= 1) return "sola";
-  return i === 0 ? "primera" : i === n - 1 ? "ultima" : "media";
-}
-
 /* ---------- gestos: corren como worklets en el hilo de UI ---------- */
 
 /** Fracción del cajón que se arrastra: 0..1 abriendo, -1..0 cerrando. */

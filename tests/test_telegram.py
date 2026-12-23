@@ -183,15 +183,6 @@ def test_enviar_estado_sin_id_en_la_respuesta_es_un_error():
         bot.enviar_estado("x")
 
 
-def test_crear_tema_devuelve_el_hilo():
-    transporte = Transporte({"ok": True, "result": {"message_thread_id": 17, "name": "🛠 Técnico"}})
-    bot = Telegram("123456:ABCDEF", "-1001", transporte=transporte)
-    assert bot.crear_tema("🛠 Técnico") == 17
-    url, cuerpo, _cab = transporte.peticiones[0]
-    assert url.endswith("/createForumTopic")
-    assert json.loads(cuerpo) == {"chat_id": "-1001", "name": "🛠 Técnico"}
-
-
 # --- temas, foto de progreso y API alternativa ----------------------------------
 
 
@@ -211,17 +202,6 @@ def test_la_foto_lleva_el_tema_y_puede_ir_callada():
     cuerpo = transporte.peticiones[0][1]
     assert b'name="message_thread_id"\r\n\r\n11' in cuerpo
     assert b'name="disable_notification"\r\n\r\ntrue' in cuerpo
-
-
-def test_editar_foto_cambia_la_imagen_del_mismo_mensaje(bot, transporte):
-    bot.editar_foto(77, b"\x89PNGnuevo", "paso 2")
-    url, cuerpo, cabeceras = transporte.peticiones[0]
-    assert url.endswith("/editMessageMedia")
-    assert cabeceras["Content-Type"].startswith("multipart/form-data")
-    assert b'name="message_id"\r\n\r\n77' in cuerpo
-    medio = cuerpo.split(b'name="media"\r\n\r\n')[1].split(b"\r\n")[0]
-    assert json.loads(medio) == {"type": "photo", "media": "attach://foto", "caption": "paso 2"}
-    assert b"\x89PNGnuevo" in cuerpo
 
 
 def test_la_api_se_puede_apuntar_a_un_servidor_local(monkeypatch, transporte):

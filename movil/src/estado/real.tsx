@@ -697,21 +697,6 @@ export function useCargarOcurrencias(): (id: string) => Promise<OcurrenciasApi> 
   );
 }
 
-/** Resuelve un aviso en la caja y vuelve a leer la Bandeja. Lanza si no se pudo. */
-export function useResolverAviso(): (id: string) => Promise<void> {
-  const { cliente } = usar(SesionCtx);
-  const avisos = usar(RecursosCtx).avisos;
-  return useCallback(
-    async (id: string) => {
-      if (!cliente) throw new SinRed();
-      const uid = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-      await cliente.resolverAviso(id, uid);
-      await avisos.pedir({ forzar: true });
-    },
-    [cliente, avisos],
-  );
-}
-
 export function useInstancia() {
   const { instancia, conectado, linea } = usar(SesionCtx);
   return { instancia, conectado, linea, navegadorEnVivo: instancia?.capacidades.navegador_en_vivo === true };

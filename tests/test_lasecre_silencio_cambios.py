@@ -57,7 +57,7 @@ def test_la_frase_del_cambio_lleva_la_fecha_entera():
 def test_con_silencio_solo_suena_lo_critico(tmp_path, rep, servidor, urgencia, suena):
     silencio.poner(tmp_path, DIA + timedelta(hours=5))
     assert rep.emitir(ev(clave="correo:x", grupo="correo", urgencia=urgencia)) == "enviado"
-    [push] = servidor.descifrados()
+    [push] = servidor.recibidos
     assert (push["level"] != "passive") is suena
     # Todo sigue entrando en la Bandeja.
     assert eventos.Libro(tmp_path).por_clave("correo:x") is not None

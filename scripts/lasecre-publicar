@@ -29,7 +29,7 @@ config/lasecre/firmantes y en FIRMANTES_DEFECTO de scripts/instalar.sh. Así se 
 
 Las pruebas (pruebas/limpia/) usan claves de usar y tirar.
 
-Una instancia privada se publica sus propias versiones (`scripts/corte-lasecre`):
+Una instancia privada se publica sus propias versiones:
 `--repo <checkout>` archiva ese checkout de git en vez del de este script, y
 `--si-cambia` no publica nada si el canal ya apunta a ese mismo commit.
 """

@@ -587,7 +587,7 @@
   },
   {
    "name": "eventos_recientes",
-   "description": "Avisos recientes de la persona (Bark) con su id ev_; con id, uno entero con detalle y contexto. Si te pide mirar un aviso o ves uno que se repite, di en una frase qué lo provoca y propón una mejora concreta (arreglar la causa, juntarlo, bajarlo o silenciarlo con avisos_regla); no la apliques sin su sí.",
+   "description": "Avisos recientes de la persona con su id ev_; con id, uno entero con detalle y contexto. Si te pide mirar un aviso o ves uno que se repite, di en una frase qué lo provoca y propón una mejora concreta (arreglar la causa, juntarlo, bajarlo o silenciarlo con avisos_regla); no la apliques sin su sí.",
    "inputSchema": {
     "type": "object",
     "properties": {

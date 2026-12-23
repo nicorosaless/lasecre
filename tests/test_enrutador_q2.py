@@ -379,37 +379,3 @@ def test_declarar_hecho_es_declarada_no_hecho():
 # --- cruce Racó y Atenea -----------------------------------------------------------------
 
 
-def _raco(titulo="Lab 9 Autoregressius", asig="TVD", plazo="2026-12-10T23:59:00+01:00"):
-    return vr.Entrega(id=f"{asig}:x", fuente="raco", asignatura=asig, titulo=titulo,
-                      plazo_iso=plazo, entregada=None, url=vr.URL_RACO, modificada_iso=None)
-
-
-def _atenea(titulo="Lab 9: Autoregressius", asig="TVD", plazo="2026-12-11T10:00:00+01:00",
-            entregada=True, id_="7"):
-    return vr.Entrega(id=id_, fuente="atenea", asignatura=asig, titulo=titulo, plazo_iso=plazo,
-                      entregada=entregada, url="https://atenea.upc.edu/", modificada_iso=None)
-
-
-def test_cruce_fiable_devuelve_el_estado_de_atenea():
-    resultado = vr.cruzar_raco_atenea(_raco(), [_atenea()], ahora=AHORA)
-    assert resultado.estado == "hecho" and resultado.fuente == "atenea:7"
-    assert vr.cruzar_raco_atenea(_raco(), [_atenea(entregada=False)], ahora=AHORA).estado == "pendiente"
-    assert vr.cruzar_raco_atenea(_raco(), [_atenea(entregada=None)], ahora=AHORA).estado == "desconocido"
-
-
-@pytest.mark.parametrize("atenea", [
-    [_atenea(asig="OTRA")],                                       # otra asignatura
-    [_atenea(titulo="Lab 10")],                                   # otro título
-    [_atenea(plazo="2026-12-12T10:00:00+01:00")],                 # plazo a más de 24 h
-    [_atenea(plazo=None)],                                        # sin plazo no hay cruce fiable
-    [_atenea(id_="7"), _atenea(id_="8")],                         # dos candidatas: ambiguo
-    [],
-])
-def test_cruce_dudoso_es_desconocido(atenea):
-    assert vr.cruzar_raco_atenea(_raco(), atenea, ahora=AHORA).estado == "desconocido"
-
-
-def test_cruce_normaliza_tildes_mayusculas_y_signos():
-    raco = _raco(titulo="Pràctica 2 - Diàleg", asig="tvd")
-    atenea = _atenea(titulo="PRACTICA 2: DIALEG", asig="TVD")
-    assert vr.cruzar_raco_atenea(raco, [atenea], ahora=AHORA).estado == "hecho"

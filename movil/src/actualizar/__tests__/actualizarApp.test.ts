@@ -4,9 +4,6 @@ import { test } from "node:test";
 import {
   comprobar,
   crearAplazada,
-  toqueOculto,
-  volverAMirar,
-  VOLVER_A_MIRAR_TRAS_MS,
   type ClienteActualizacion,
   type EntornoActualizacion,
   type EstadoActualizacionApp,
@@ -158,18 +155,4 @@ test("actualizar app: dos comprobaciones a la vez bajan una sola vez", async () 
   const m = montar();
   await Promise.all([comprobar(m.o), comprobar(m.o)]);
   assert.equal(m.log.filter((x) => x === "bajar").length, 1);
-});
-
-test("actualizar app: cinco toques y volver a mirar a los 15 min", () => {
-  let c = 0;
-  for (let i = 0; i < 4; i++) {
-    const r = toqueOculto(c);
-    assert.equal(r.buscar, false);
-    c = r.siguiente;
-  }
-  assert.deepEqual(toqueOculto(c), { siguiente: 0, buscar: true });
-  assert.equal(volverAMirar(0, VOLVER_A_MIRAR_TRAS_MS - 1, false), false);
-  assert.equal(volverAMirar(0, VOLVER_A_MIRAR_TRAS_MS, false), true);
-  assert.equal(volverAMirar(0, VOLVER_A_MIRAR_TRAS_MS, true), false);
-  assert.equal(volverAMirar(null, VOLVER_A_MIRAR_TRAS_MS, false), false);
 });

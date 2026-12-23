@@ -1,6 +1,6 @@
 import { useTelefono } from "../estado/telefono";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle } from "react-native";
+import { AppState, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, { cancelAnimation, Easing, interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -16,6 +16,8 @@ import { useAccionesPestana, usePestana } from "../estado/pestana";
 import type { Cliente } from "../api/cliente";
 import { ensenarOnboarding, leerOnboarding } from "../estado/onboarding";
 import { useAvisos, useClienteReal, useConexiones, useInstancia } from "../estado/real";
+import { esNuevo } from "../estado/bandejaVista";
+import { marcarVista, useVisto } from "../estado/visto";
 import { useNav } from "../navegacion";
 import { ChatPantalla, useEstadoChatCabecera, useTecladoVisible } from "../pantallas/Chat";
 import { BandejaPantalla, useTemaBandeja } from "../pantallas/Bandeja";
@@ -408,8 +410,21 @@ export function Principal() {
 
   const real = !demo;
   const avisos = useAvisos();
-  const abiertos = real ? (avisos.datos ?? []).filter((a) => !a.resuelto).length : BANDEJA.filter((b) => !resueltos.includes(b.id)).length;
-  const punto = abiertos > 0 && !vacios.has("bandeja");
+  const visto = useVisto();
+  const hayNuevos = real ? (avisos.datos ?? []).some((a) => esNuevo(a, visto)) : BANDEJA.some((b) => !resueltos.includes(b.id));
+  const punto = hayNuevos && pestana !== "bandeja" && !vacios.has("bandeja");
+  /* al salir de la Bandeja, lo que había deja de ser nuevo */
+  const enBandeja = real && pestana === "bandeja";
+  useEffect(() => {
+    if (!enBandeja) return;
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "background") marcarVista();
+    });
+    return () => {
+      sub.remove();
+      marcarVista();
+    };
+  }, [enBandeja]);
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>

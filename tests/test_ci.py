@@ -6,8 +6,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from lasecre import avisos, bark, ci, eventos, productores
-from tests.bark_falso import CLAVE, BarkFalso
+from lasecre import avisos, ci, eventos, productores, pushes
+from tests.app_falsa import AppFalsa
 
 AHORA = datetime(2026, 11, 24, 9, 0, tzinfo=timezone.utc)
 ASUNTO = "[org-demo/proyecto-demo] Run failed: CI - main (3f9a2c1)"
@@ -15,15 +15,13 @@ ASUNTO = "[org-demo/proyecto-demo] Run failed: CI - main (3f9a2c1)"
 
 @pytest.fixture
 def servidor():
-    falso = BarkFalso()
-    yield falso
-    falso.cerrar()
+    return AppFalsa()
 
 
 @pytest.fixture
 def rep(tmp_path, servidor):
     return avisos.Repartidor(tmp_path, reloj=lambda: AHORA, bot="secre_bot", reglas=[],
-                             bark=bark.Bark(bark.Config(servidor.url, CLAVE)), telegram=object())
+                             app=servidor, telegram=object())
 
 
 class Gh:
@@ -49,7 +47,7 @@ def test_al_volver_a_verde_se_borra_la_notificacion(rep, servidor):
     assert ci.sondear(rep, AHORA + timedelta(minutes=5), gh) == ["ci:org-demo/proyecto-demo:main:CI"]
     assert gh.llamadas[0][:8] == ["run", "list", "-R", "org-demo/proyecto-demo", "-b", "main",
                                   "-w", "CI"]
-    assert servidor.recibidos[-1] == {"id": bark.id_de("ci:org-demo/proyecto-demo:main:CI"),
+    assert servidor.recibidos[-1] == {"id": pushes.id_de("ci:org-demo/proyecto-demo:main:CI"),
                                       "delete": "1"}
     assert eventos.Libro(rep.raiz).por_clave("ci:org-demo/proyecto-demo:main:CI").estado == "resuelto"
 

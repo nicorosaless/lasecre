@@ -11,7 +11,7 @@ import {
   hiloReal,
 } from "../../estado/adaptar";
 import type { ItemAprobacion, ItemMensaje, VistaChat } from "../chat";
-import type { AvisoApi, ConexionApi } from "../tipos";
+import type { AvisoApi } from "../tipos";
 
 /* Fechas en hora local: los tests valen en cualquier zona. Hoy es el miércoles 9 de diciembre de 2026. */
 const local = (d: number, h = 0, m = 0, mes = 11, y = 2026) => new Date(y, mes, d, h, m);
@@ -30,7 +30,6 @@ test("fechaPlazo: una fecha sin hora no se inventa la hora", () => {
   assert.equal(fechaPlazo("2026-12-09", AHORA), "Hoy, miércoles 9 de diciembre");
   assert.equal(fechaPlazo("no es fecha", AHORA), null);
 });
-
 
 function apr(p: Partial<ItemAprobacion>): ItemAprobacion {
   return { clase: "aprobacion", clave: "apr:a1", seq: 5, orden: 1, id: "a1", texto: "Enviar el correo a la profesora\nAsunto: Lab 8", irreversible: true, acciones: ["aprobar", "rechazar"], st: "pend", ...p };

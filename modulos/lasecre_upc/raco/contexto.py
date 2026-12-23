@@ -20,8 +20,6 @@ from pathlib import Path
 from lasecre_upc.raco.inventario import Entregable, Inventario
 from lasecre_upc import carpeta
 
-CLAVES_PLAZO: tuple[str, ...] = ("titulo", "fecha", "fuente", "confirmada")
-
 _AVISO = (
     "<!-- Generado por lasecre_upc.raco.contexto desde context/inventario.json.\n"
     "     No editar a mano: se regenera. Las notas propias van en notes.md. -->"

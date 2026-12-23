@@ -45,7 +45,6 @@ import re
 import secrets
 from datetime import datetime, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from lasecre import botones as _botones
 from lasecre.cuentas import etiqueta as _etiqueta

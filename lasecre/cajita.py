@@ -578,7 +578,6 @@ def _documento(titulo: str, cuerpo: str, nonce: str) -> str:
 
 def _hora(instante: datetime) -> str:
     try:
-        from zoneinfo import ZoneInfo
 
         return instante.astimezone(zona_local()).strftime("%H:%M")
     except Exception:  # noqa: BLE001 — sin tzdata, UTC

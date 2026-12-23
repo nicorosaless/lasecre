@@ -10,7 +10,6 @@ import * as SecureStore from "expo-secure-store";
 
 import { emparejar as postEmparejar, ErrorEmparejar, type FetchSimple } from "./cliente";
 import { normalizarCodigoCorto, normalizarUrl } from "./enlace";
-import { NoAutorizado } from "./errores";
 import type { Sesion } from "./tipos";
 
 const CLAVE = "naru.sesion";
@@ -36,11 +35,6 @@ export async function guardarSesion(s: Sesion): Promise<void> {
 export async function olvidarSesion(): Promise<void> {
   await telefono?.olvidar();
   await SecureStore.deleteItemAsync(CLAVE, OPCIONES);
-}
-
-/** ¿Este error dice que el token ya no vale? (401; el 403 del chat se comprueba aparte) */
-export function esRevocacion(e: unknown): boolean {
-  return e instanceof NoAutorizado && e.revocado;
 }
 
 /**

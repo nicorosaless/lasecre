@@ -9,7 +9,6 @@ import type {
   Actualizacion,
   ConexionApi, RespuestaDisponibles,
   DispositivoEmparejado,
-  FiltrosApi,
   Instancia,
   PlazoApi,
   RespuestaAdjunto,
@@ -301,16 +300,11 @@ export function crearCliente(cfg: { url: string; token: string; fetch?: FetchSim
     /** Bandeja v3: al abrir un aviso, deja de contar como «Sin leer». Un enlace viejo responde 409 o 404: se ignora. */
     marcarLeido: (id: string, uid: string) => post<{ ok: boolean; estado: string }>(`/api/avisos/${encodeURIComponent(id)}/accion`, { accion: "leido", uid }),
     deshacerAviso: (id: string, uid: string) => post<{ ok: boolean; estado: string }>(`/api/avisos/${encodeURIComponent(id)}/deshacer`, { uid }),
-    filtros: () => get<FiltrosApi & { ok: true }>("/api/bandeja/filtros"),
-    guardarFiltros: (f: FiltrosApi) => llamar<FiltrosApi & { ok: true }>(cfg, "PUT", "/api/bandeja/filtros", f),
     crearPlazo: (p: Record<string, unknown>) => post<{ ok: true; plazo: PlazoApi }>("/api/plazos", p),
     editarPlazo: (id: string, p: Record<string, unknown>) => llamar<{ ok: true; plazo: PlazoApi }>(cfg, "PATCH", `/api/plazos/${encodeURIComponent(id)}`, p),
     borrarPlazo: (id: string) => llamar<{ ok: true; borrado?: PlazoApi }>(cfg, "DELETE", `/api/plazos/${encodeURIComponent(id)}`),
     ocultarPlazo: (id: string, ocultar: boolean) => post<{ ok: true }>(`/api/plazos/${encodeURIComponent(id)}/${ocultar ? "ocultar" : "mostrar"}`, {}),
     ocurrencias: (id: string) => get<OcurrenciasApi>(`/api/avisos/${encodeURIComponent(id)}/ocurrencias`),
-    /** `POST /api/avisos/<id>/respuesta`; `uid` hace idempotente el reintento. */
-    resolverAviso: (id: string, uid: string) =>
-      post<{ ok: boolean; estado?: string }>(`/api/avisos/${encodeURIComponent(id)}/respuesta`, { accion: "resuelto", uid, origen: "app" }),
   };
 }
 

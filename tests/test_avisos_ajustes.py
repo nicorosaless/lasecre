@@ -14,11 +14,11 @@ from datetime import datetime, timezone
 
 import pytest
 
-from lasecre import avisos, bark, eventos
+from lasecre import avisos, eventos
 from lasecre.avisos import (ACTIVO, NIVELES, ORDEN_GRUPOS, PASIVO, URGENTE, Ajustes,
                                AjustesInvalidos, Repartidor, guardar_ajustes, nivel, sin_push)
 from lasecre.eventos import Evento
-from tests.bark_falso import CLAVE, BarkFalso
+from tests.app_falsa import AppFalsa
 
 # 10:00 y 02:00 en Madrid (noviembre: UTC+1); 22:00 en Madrid.
 DIA = datetime(2026, 11, 24, 9, 0, tzinfo=timezone.utc)
@@ -88,7 +88,7 @@ def test_como_dict_trae_los_siete_grupos_y_el_silencio():
     assert list(datos["niveles"]) == list(ORDEN_GRUPOS)
     assert datos["niveles"]["ci"] == "urgente" and datos["niveles"]["correo"] == "auto"
     assert datos["silencio"] == {"activo": True, "inicio": 23, "fin": 8}
-    assert (datos["agrupar"], datos["canal"], datos["usa_app"]) == ("todo", "app", True)
+    assert datos["agrupar"] == "todo"
 
 
 # --- noche ----------------------------------------------------------------------------
@@ -238,13 +238,11 @@ def test_sin_push():
 
 @pytest.fixture
 def servidor():
-    falso = BarkFalso()
-    yield falso
-    falso.cerrar()
+    return AppFalsa()
 
 
 def test_emitir_en_solo_app_queda_en_el_libro_sin_salir(tmp_path, servidor):
-    rep = Repartidor(tmp_path, reloj=lambda: DIA, bark=bark.Bark(bark.Config(servidor.url, CLAVE)),
+    rep = Repartidor(tmp_path, reloj=lambda: DIA, app=servidor,
                      telegram=None, reflejo=lambda *a: True, bot="bot", reglas=[],
                      ajustes=con(ci="solo_app"))
     assert rep.emitir(ev(clave="ci:a")) == "solo-app"
@@ -258,10 +256,10 @@ def test_emitir_en_solo_app_queda_en_el_libro_sin_salir(tmp_path, servidor):
 
 
 def test_emitir_usa_el_nivel_del_grupo(tmp_path, servidor):
-    rep = Repartidor(tmp_path, reloj=lambda: DIA, bark=bark.Bark(bark.Config(servidor.url, CLAVE)),
+    rep = Repartidor(tmp_path, reloj=lambda: DIA, app=servidor,
                      reflejo=lambda *a: True, bot="bot", reglas=[], ajustes=con(ci="urgente"))
     assert rep.emitir(ev(clave="ci:a")) == "enviado"
-    [push] = servidor.descifrados()
+    [push] = servidor.recibidos
     assert push["level"] == URGENTE
 
 

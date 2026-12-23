@@ -15,9 +15,6 @@ export type FetchPost = (
   body: { getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array }>; cancel(): Promise<void> } } | null;
 }>;
 
-/** 404: la caja no tiene el endpoint (enlace de antes). Quien llama cae al chat. */
-export class SinPreguntar extends Error {}
-
 /** Un mensaje SSE a evento de la respuesta; lo desconocido se ignora. */
 export function eventoDeMensaje(evento: string, datos: string): EventoRespuesta | null {
   let d: Record<string, unknown> = {};
@@ -48,7 +45,6 @@ export async function preguntarBandeja(o: {
     body: JSON.stringify({ pregunta: o.pregunta, uid: o.uid }),
     signal: o.senal,
   });
-  if (r.status === 404) throw new SinPreguntar();
   if (!r.ok || !r.body) throw new Error(`estado ${r.status}`);
   let acabo = false;
   const parser = crearParserSSE((m) => {

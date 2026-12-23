@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ActivityIndicator, Linking, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Linking, Text, View } from "react-native";
 
 import { nombreSitio, type Necesidad } from "../../datos/navegador";
 import { useAccionesNavegador, useEstadoNavegador, useTarea } from "../../estado/navegador";

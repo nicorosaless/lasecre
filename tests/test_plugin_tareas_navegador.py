@@ -4,7 +4,6 @@ con `{parar}` corta el turno como `/stop` y deja la tarea `parada`."""
 from __future__ import annotations
 
 import asyncio
-import types
 
 import pytest
 

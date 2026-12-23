@@ -1,16 +1,10 @@
-"""Cómo se ve un aviso en Bark: un render por grupo (plan-secre-bark, puntos 2 a 4).
+"""Cómo se ve un aviso: un render por grupo.
 
 El cuerpo va en `markdown` (negrita, listas, enlaces, citas): lo corto arriba
-(el resumen), el detalle debajo y al final dos enlaces, «Abrir en <fuente>»
-(GitHub, Gmail, T3…) y «Hablar con la secre»
-(`https://t.me/<bot>?start=ev_<short_id>`, que el plugin convierte en el
-evento metido en el turno). La app del iPhone (`lasecre.apns`) recibe el
-mismo `markdown` sin esa última línea (`sin_enlaces`): allí los enlaces
-salían como texto al final de la notificación.
+(el resumen) y el detalle debajo.
 
 Al tocar el aviso (`url`), su página (`pagina_aviso`, `/a/<short_id>` en
-`secre-enlace-t3`): Bark no sabe abrir un aviso concreto, sin `url` abre su
-lista. Desde la página se lee entero y se va a la fuente o a la secre. El
+`secre-enlace-t3`), si no hay app. Desde la página se lee entero y se va a la fuente o a la secre. El
 recordatorio de una tarjeta que espera abre el chat de la secre a secas.
 
 El `contexto` del evento nunca entra aquí: no sale del Ubuntu.
@@ -20,18 +14,15 @@ Sin red ni dependencias.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from datetime import datetime
 from urllib.parse import urlsplit
-from zoneinfo import ZoneInfo
 from lasecre.instancia import zona_local
 
 ZONA = zona_local()
 # Los iconos los sirve `secre-enlace-t3` (solo tailnet) en /iconos/<grupo>.png.
-# Lo que sale si Bark cae y el aviso urgente va por Telegram.
-EMOJIS = {"caja": "🖥", "correo": "📬", "agenda": "⏰", "equnovo": "🤖", "ci": "🛠", "t3": "🧵",
-          "cuentas": "🔐"}
 SUBTITULOS = {"caja": "Caja", "correo": "Correo", "agenda": "Agenda", "equnovo": "Proyectos",
               "ci": "CI", "t3": "Hilos de T3", "cuentas": "Cuentas y seguridad"}
 
@@ -42,10 +33,6 @@ _FUENTES = (
     ("t3.codes", "T3"),
 )
 _ESPECIALES = re.compile(r"([\\`*_\[\]#>~|])")
-# Un enlace de la última línea de `markdown()`; la URL, sin espacios (puede
-# llevar paréntesis: el `\Z` del párrafo obliga a llegar al final).
-_ENLACE_FINAL = r"\[(?:Abrir en [^\[\]\n]+|Hablar con la secre)\]\(\S+?\)"
-_LINEA_ENLACES = re.compile(rf"\A{_ENLACE_FINAL}(?: · {_ENLACE_FINAL})*\Z")
 
 
 def _url_instancia() -> str:
@@ -53,6 +40,12 @@ def _url_instancia() -> str:
     from lasecre.rutas import raiz_del_entorno
 
     return url_publica(raiz_del_entorno())
+
+
+def id_de(clave: str) -> str:
+    """El `id` de la notificación de un asunto: estable, corto y sin nada legible. Con él se
+    reemplaza o se borra (`apns-collapse-id`)."""
+    return "s" + hashlib.sha256(f"secre:{clave}".encode()).hexdigest()[:20]
 
 
 def base_paginas() -> str:
@@ -145,10 +138,8 @@ POR_GRUPO = {"caja": _caja, "correo": _correo, "agenda": _agenda, "equnovo": _pr
              "ci": _ci, "t3": _t3, "cuentas": _cuentas}
 
 
-def markdown(evento, *, veces: int = 1, ultima: datetime | None = None,
-             secre: str = "", enlaces: bool = True) -> str:
-    """El cuerpo del aviso: resumen, la línea del grupo, repeticiones, detalle
-    y los dos enlaces (sin ellos con `enlaces=False`)."""
+def markdown(evento, *, veces: int = 1, ultima: datetime | None = None) -> str:
+    """El cuerpo del aviso: resumen, la línea del grupo, repeticiones y detalle."""
     arriba = escapar(evento.resumen) if evento.resumen else ""
     lineas = [arriba] if arriba else []
     lineas += POR_GRUPO[evento.grupo](evento, veces)
@@ -162,40 +153,20 @@ def markdown(evento, *, veces: int = 1, ultima: datetime | None = None,
         if arriba and detalle.startswith(evento.resumen) and lineas and lineas[0] == arriba:
             lineas = lineas[1:]
         lineas += ["", detalle] if lineas else [detalle]
-    final = []
-    if enlaces and evento.url_externa and not evento.copiar:
-        final.append(f"[Abrir en {fuente(evento.url_externa)}]({evento.url_externa})")
-    if enlaces and secre and not evento.copiar:
-        final.append(f"[Hablar con la secre]({secre})")
-    if final:
-        lineas += ["", " · ".join(final)]
     texto = "\n".join(lineas).strip()
     return texto or escapar(evento.titulo)
 
 
-def sin_enlaces(texto: str) -> str:
-    """El `markdown` de un push sin la última línea de enlaces que pone
-    `markdown()` («Abrir en …» · «Hablar con la secre»). Solo la quita si ese
-    párrafo son esos enlaces y nada más; los del detalle se quedan. Puede
-    quedar vacío (el aviso solo tenía los enlaces)."""
-    texto = (texto or "").strip()
-    antes, _, ultimo = texto.rpartition("\n\n")
-    if not _LINEA_ENLACES.match(ultimo.strip()):
-        return texto
-    return antes.strip()
-
-
 def push(evento, *, id_: str, nivel: str, veces: int = 1, ultima: datetime | None = None,
          bot: str = "", short_id: str = "", app: str = "") -> dict:
-    """El push de Bark (antes de cifrar) de un evento. `app`: el esquema de la
+    """El aviso de un evento, antes de cifrar. `app`: el esquema de la
     app de avisos del iPhone; tocar el aviso la abre en ese aviso. `aviso`
-    lleva el `short_id` para la app por APNs (`lasecre.apns`); Bark lo
-    ignora (va cifrado, en el `userInfo`)."""
+    lleva el `short_id` para la app (`lasecre.apns`)."""
     secre = "" if (evento.contexto or {}).get("recordatorio") else enlace_secre(bot, short_id)
     titulo = evento.titulo + (f" ×{veces}" if veces > 1 else "")
     datos = {
         "title": titulo, "subtitle": SUBTITULOS[evento.grupo],
-        "markdown": markdown(evento, veces=veces, ultima=ultima, secre=secre),
+        "markdown": markdown(evento, veces=veces, ultima=ultima),
         "group": evento.grupo, "icon": icono(evento.grupo), "level": nivel, "id": id_,
     }
     if short_id:
@@ -213,20 +184,5 @@ def push(evento, *, id_: str, nivel: str, veces: int = 1, ultima: datetime | Non
     return datos
 
 
-def texto_telegram(evento) -> str:
-    """El aviso en texto llano para Telegram (sin clave de Bark o con Bark caído)."""
-    # Sin emoji delante: ningún aviso empieza por emoji (plan del 2026-12-07).
-    titulo = evento.titulo
-    lineas = [titulo[:1].upper() + titulo[1:]]
-    if evento.copiar and evento.copiar not in evento.titulo:
-        lineas.append(evento.copiar)
-    if evento.resumen and evento.resumen != evento.titulo:
-        lineas.append(evento.resumen)
-    if evento.url_externa:
-        lineas.append(evento.url_externa)
-    return "\n".join(lineas)
-
-
-__all__ = ["EMOJIS", "POR_GRUPO", "base_paginas", "enlace_pagina",
-           "enlace_secre", "escapar", "fuente", "icono", "markdown", "push", "sin_enlaces",
-           "texto_telegram"]
+__all__ = ["POR_GRUPO", "base_paginas", "enlace_pagina",
+           "enlace_secre", "escapar", "fuente", "icono", "id_de", "markdown", "push"]

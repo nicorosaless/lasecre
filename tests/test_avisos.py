@@ -1,7 +1,7 @@
-"""El repartidor único: un evento entra, Bark o Telegram deciden solos (plan-secre-bark).
+"""El repartidor único: un evento entra y él decide cómo llega a la app.
 
-Todo contra un Bark falso local (`tests/bark_falso.py`): se mira el JSON
-descifrado que vería el iPhone.
+Todo contra una app de mentira (`tests/app_falsa.py`): se mira el aviso
+tal como lo vería el iPhone.
 """
 
 from __future__ import annotations
@@ -11,12 +11,12 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from lasecre import avisos, bark, eventos, tarjetas
+from lasecre import avisos, eventos, pushes, tarjetas
 from lasecre.avisos import Ajustes, Repartidor
 from lasecre.esperas import Esperas
 from lasecre.eventos import Evento
 from lasecre.reglas_avisos import Regla
-from tests.bark_falso import CLAVE, BarkFalso
+from tests.app_falsa import AppFalsa
 
 # Las diez de la mañana en Madrid; la noche, a las 2.
 DIA = datetime(2026, 11, 24, 9, 0, tzinfo=timezone.utc)
@@ -74,9 +74,7 @@ class Espejo:
 
 @pytest.fixture
 def servidor():
-    falso = BarkFalso()
-    yield falso
-    falso.cerrar()
+    return AppFalsa()
 
 
 @pytest.fixture
@@ -94,9 +92,8 @@ def espejo():
     return Espejo()
 
 
-def repartidor(tmp_path, servidor, reloj, canal, espejo, clave=CLAVE, reglas=()):
-    config = bark.Config(servidor.url, clave)
-    return Repartidor(tmp_path, reloj=reloj, bark=bark.Bark(config), telegram=canal,
+def repartidor(tmp_path, servidor, reloj, canal, espejo, reglas=()):
+    return Repartidor(tmp_path, reloj=reloj, app=servidor, telegram=canal,
                       reflejo=espejo, bot=BOT, reglas=list(reglas))
 
 
@@ -129,52 +126,47 @@ def ev(**cambios) -> Evento:
 ])
 def test_el_nivel_sale_de_la_tabla_del_plan(rep, servidor, grupo, urgencia, nivel):
     assert rep.emitir(ev(clave=f"{grupo}:x", grupo=grupo, urgencia=urgencia)) == "enviado"
-    [push] = servidor.descifrados()
+    [push] = servidor.recibidos
     assert push["level"] == nivel and push["group"] == grupo
     assert push["icon"].endswith(f"/iconos/{grupo}.png")
 
 
 def test_el_cuerpo_va_en_markdown_corto_arriba_y_con_los_dos_enlaces(rep, servidor):
     rep.emitir(ev(detalle_md="- **test-api**: pytest falló"))
-    [push] = servidor.descifrados()
+    [push] = servidor.recibidos
     fila = eventos.Libro(rep.raiz).por_clave("ci:demo:main:test")
     md = push["markdown"]
     assert md.splitlines()[0] == "falla «test» en main"
     assert "- **test-api**: pytest falló" in md
-    assert "[Abrir en GitHub](https://github.com/demo/demo/actions/runs/1)" in md
-    assert f"[Hablar con la secre](https://t.me/{BOT}?start=ev_{fila.short_id})" in md
     assert push["title"] == "CI rojo en demo (main)"
-    assert push["id"] == bark.id_de("ci:demo:main:test")
+    assert push["id"] == pushes.id_de("ci:demo:main:test")
     # Tocar abre la página del aviso: Bark no sabe abrir un aviso concreto.
     assert push["url"] == f"https://caja.ejemplo.ts.net:8469/a/{fila.short_id}"
 
 
 def test_sin_fuente_tocar_tambien_abre_la_pagina(rep, servidor):
     rep.emitir(ev(url_externa=""))
-    [push] = servidor.descifrados()
+    [push] = servidor.recibidos
     fila = eventos.Libro(rep.raiz).por_clave("ci:demo:main:test")
     assert push["url"].endswith(f"/a/{fila.short_id}")
-    assert "Abrir en" not in push["markdown"]
 
 
-def test_un_correo_urgente_abre_su_pagina_y_lleva_los_dos_enlaces(rep, servidor):
+def test_un_correo_urgente_abre_su_pagina(rep, servidor):
     rep.emitir(ev(clave="correo:x", grupo="correo", urgencia="alta",
                   url_externa="https://mail.google.com/mail/u/0/#inbox/abc"))
-    [push] = servidor.descifrados()
+    [push] = servidor.recibidos
     assert "/a/" in push["url"]
-    assert f"(https://t.me/{BOT}?start=ev_" in push["markdown"]
-    assert "[Abrir en Gmail](https://mail.google.com/mail/u/0/#inbox/abc)" in push["markdown"]
 
 
 def test_el_markdown_del_titulo_y_el_resumen_se_escapa(rep, servidor):
     rep.emitir(ev(url_externa="", resumen="pide *ya* el [informe]"))
-    [push] = servidor.descifrados()
+    [push] = servidor.recibidos
     assert push["markdown"].splitlines()[0] == r"pide \*ya\* el \[informe\]"
 
 
 def test_el_contexto_no_sale_del_ubuntu(rep, servidor):
     rep.emitir(ev(contexto={"repo": "secreto-interno", "nota": "no-sale"}))
-    assert "secreto-interno" not in json.dumps(servidor.descifrados())
+    assert "secreto-interno" not in json.dumps(servidor.recibidos)
     assert eventos.Libro(rep.raiz).por_clave("ci:demo:main:test").contexto["repo"] == "secreto-interno"
 
 
@@ -185,7 +177,7 @@ def test_repetido_por_clave_edita_en_passive_con_xN(rep, servidor, reloj):
     rep.emitir(ev())
     reloj.instante += timedelta(minutes=20)
     assert rep.emitir(ev(resumen="falla otra vez")) == "editado"
-    primero, segundo = servidor.descifrados()
+    primero, segundo = servidor.recibidos
     assert primero["id"] == segundo["id"]
     assert segundo["level"] == "passive" and segundo["title"].endswith("×2")
 
@@ -194,14 +186,14 @@ def test_repetido_por_parecido_edita_la_misma_notificacion(rep, servidor, reloj)
     rep.emitir(ev(clave="gmail:h1", titulo="falla CI / test en main #4127", resumen=""))
     reloj.instante += timedelta(minutes=15)
     assert rep.emitir(ev(clave="gmail:h2", titulo="falla CI / test en main #4128", resumen="")) == "editado"
-    a, b = servidor.descifrados()
-    assert a["id"] == b["id"] == bark.id_de("gmail:h1") and b["title"].endswith("×2")
+    a, b = servidor.recibidos
+    assert a["id"] == b["id"] == pushes.id_de("gmail:h1") and b["title"].endswith("×2")
 
 
 def test_resuelto_borra_la_notificacion(rep, servidor):
     rep.emitir(ev())
     assert rep.emitir(ev(estado="resuelto")) == "borrado"
-    assert servidor.recibidos[-1] == {"id": bark.id_de("ci:demo:main:test"), "delete": "1"}
+    assert servidor.recibidos[-1] == {"id": pushes.id_de("ci:demo:main:test"), "delete": "1"}
     assert eventos.Libro(rep.raiz).por_clave("ci:demo:main:test").estado == "resuelto"
 
 
@@ -227,14 +219,14 @@ def test_de_noche_todo_passive_salvo_lo_critico_y_lo_personal_urgente(rep, servi
                                                                         cambios, nivel):
     reloj.instante = NOCHE
     rep.emitir(ev(**{"clave": "x", **cambios}))
-    assert servidor.descifrados()[0]["level"] == nivel
+    assert servidor.recibidos[0]["level"] == nivel
 
 
 def test_un_login_que_nadie_esperaba_suena_de_noche(rep, servidor, reloj):
     reloj.instante = NOCHE
     rep.emitir(ev(clave="gmail:l1", grupo="correo", origen="correo", urgencia="normal",
                   titulo="nuevo inicio de sesión en tu cuenta de google desde linux", resumen=""))
-    assert servidor.descifrados()[0]["level"] == "timeSensitive"
+    assert servidor.recibidos[0]["level"] == "timeSensitive"
 
 
 def test_un_login_esperado_no_sale(rep, servidor, reloj):
@@ -254,8 +246,8 @@ def test_un_login_de_cuentas_esperado_no_sale_y_uno_normal_no_despierta(rep, ser
     reloj.instante = NOCHE
     rep.emitir(ev(clave="gmail:c2", grupo="cuentas", origen="correo", urgencia="normal",
                   titulo="nuevo inicio de sesión en eightfold desde linux", resumen=""))
-    assert servidor.descifrados()[0]["level"] == "passive"
-    assert servidor.descifrados()[0]["subtitle"] == "Cuentas y seguridad"
+    assert servidor.recibidos[0]["level"] == "passive"
+    assert servidor.recibidos[0]["subtitle"] == "Cuentas y seguridad"
 
 
 # --- códigos ---------------------------------------------------------------------------
@@ -324,21 +316,20 @@ def test_sin_codigos_sigue_tapando_los_codigos_con_otras_palabras(texto, codigo)
     assert codigo not in avisos.sin_codigos(texto)
 
 
-def test_un_codigo_sin_espera_va_a_bark_con_copy_ttl_y_sin_archivar(rep, servidor, tmp_path):
+def test_un_codigo_sin_espera_va_a_la_app_con_copy_ttl_y_sin_archivar(rep, servidor, tmp_path):
     estado = rep.emitir(ev(clave="gmail:c1", grupo="correo", origen="correo", titulo=CODIGO,
                            resumen="", url_externa="", copiar="88418944"))
     assert estado == "enviado"
-    [push] = servidor.descifrados()
+    [push] = servidor.recibidos
     assert push["copy"] == "88418944" and push["ttl"] == 900 and push["isArchive"] == "0"
     assert push["level"] == "active" and push["group"] == "correo"
-    assert "88418944" not in json.dumps(servidor.recibidos)  # solo dentro del cifrado
     assert eventos.Libro(rep.raiz).por_clave("gmail:c1") is None
     _nada_en_disco(tmp_path)
 
 
 def test_el_codigo_se_detecta_en_el_texto_aunque_no_venga_en_copiar(rep, servidor, tmp_path):
     rep.emitir(ev(clave="gmail:c1", grupo="correo", origen="correo", titulo=CODIGO, resumen=""))
-    [push] = servidor.descifrados()
+    [push] = servidor.recibidos
     assert push["copy"] == "88418944"
     _nada_en_disco(tmp_path)
 
@@ -354,7 +345,8 @@ def test_un_codigo_que_pidio_un_agente_no_se_manda(rep, servidor, reloj, tmp_pat
 def test_sin_canal_un_codigo_no_va_a_telegram_ni_queda_en_ningun_sitio(
         tmp_path, servidor, reloj, canal, espejo):
     """19-12-2026: nada cae a Telegram. Un código sin canal se pierde."""
-    rep = repartidor(tmp_path, servidor, reloj, canal, espejo, clave="")
+    servidor.disponible = False
+    rep = repartidor(tmp_path, servidor, reloj, canal, espejo)
     assert rep.emitir(ev(clave="gmail:c1", grupo="correo", origen="correo", titulo=CODIGO,
                          resumen="", copiar="88418944")) == "sin-clave"
     assert canal.envios == [] and servidor.recibidos == [] and espejo.notas == []
@@ -369,12 +361,13 @@ def test_si_el_canal_falla_un_codigo_no_cae_a_telegram(rep, servidor, canal, tmp
     _nada_en_disco(tmp_path)
 
 
-# --- sin clave y Bark caído -------------------------------------------------------------
+# --- sin app y APNs caído -------------------------------------------------------------
 
 
 def test_sin_canal_nada_va_a_telegram_y_todo_queda_en_la_bandeja(tmp_path, servidor, reloj,
                                                                   canal, espejo):
-    rep = repartidor(tmp_path, servidor, reloj, canal, espejo, clave="")
+    servidor.disponible = False
+    rep = repartidor(tmp_path, servidor, reloj, canal, espejo)
     assert rep.emitir(ev(clave="gmail:p1", grupo="correo", origen="correo", sensible=True,
                          titulo="laura te escribe")) == "sin-clave"
     assert rep.emitir(ev()) == "sin-clave"
@@ -394,7 +387,7 @@ def test_si_el_canal_falla_hasta_lo_urgente_se_reintenta_sin_telegram(rep, servi
     servidor.caido = False
     reloj.instante += timedelta(minutes=2)
     assert rep.reintentar() == 2
-    assert {p["title"] for p in servidor.descifrados()} == {
+    assert {p["title"] for p in servidor.recibidos} == {
         "entrega de la práctica hoy a las 23:59", "CI rojo en demo (main)"}
     assert rep.reintentar() == 0
 
@@ -410,7 +403,7 @@ def test_las_reglas_silencian_bajan_y_suben(tmp_path, servidor, reloj, canal, es
     rep.emitir(ev(clave="t3:1", grupo="t3", titulo="hilo terminado"))
     reloj.instante = NOCHE
     rep.emitir(ev(clave="eq:1", grupo="equnovo", titulo="ticket nuevo de un cliente"))
-    niveles = [p["level"] for p in servidor.descifrados()]
+    niveles = [p["level"] for p in servidor.recibidos]
     assert niveles == ["passive", "timeSensitive"]
     assert eventos.Libro(tmp_path).por_clave("ci:demo:main:test") is not None
 
@@ -420,7 +413,7 @@ def test_las_reglas_se_leen_del_fichero_de_la_caja(tmp_path, servidor, reloj, ca
     ruta = tmp_path / "reglas.toml"
     ruta.write_text('[[regla]]\naccion = "silenciar"\ngrupo = "ci"\n', encoding="utf-8")
     monkeypatch.setenv("SECRETARIA_AVISOS_REGLAS", str(ruta))
-    rep = Repartidor(tmp_path, reloj=reloj, bark=bark.Bark(bark.Config(servidor.url, CLAVE)),
+    rep = Repartidor(tmp_path, reloj=reloj, app=servidor,
                      telegram=canal, reflejo=espejo, bot=BOT)
     assert rep.emitir(ev()) == "silenciado"
 
@@ -478,7 +471,7 @@ def test_una_necesito_sin_respuesta_en_20_minutos_se_recuerda_una_vez(
     assert rep.recordar() == 0
     reloj.instante += timedelta(minutes=2)
     assert rep.recordar() == 1 and rep.recordar() == 0
-    [push] = servidor.descifrados()
+    [push] = servidor.recibidos
     assert push["level"] == "timeSensitive" and push["group"] == "t3"
     assert push["title"] == "Te espero: migrar tests"
     assert "t.me" not in push.get("url", "") and canal.envios == []
@@ -535,10 +528,11 @@ def test_el_buenos_dias_no_ensena_la_marca_de_burbuja_ni_la_linea_siguiente(rep,
 
 def test_un_codigo_nunca_llega_a_la_sesion(tmp_path, servidor, reloj, canal, espejo):
     """El arreglo de main (4311043): ningún código en claro llega a state.db.
-    Ahora ni siquiera pasa por la sesión: Bark o la Bot API, sin espejo."""
-    for clave in (CLAVE, ""):
-        rep = repartidor(tmp_path, servidor, reloj, canal, espejo, clave=clave)
-        rep.emitir(ev(clave=f"gmail:{clave[:3]}", grupo="correo", origen="correo", titulo=CODIGO,
+    Ahora ni siquiera pasa por la sesión: va a la app, sin espejo."""
+    for hay_app in (True, False):
+        servidor.disponible = hay_app
+        rep = repartidor(tmp_path, servidor, reloj, canal, espejo)
+        rep.emitir(ev(clave=f"gmail:{hay_app}", grupo="correo", origen="correo", titulo=CODIGO,
                       resumen=""))
     assert all("88418944" not in nota for nota in espejo.notas)
 
@@ -548,10 +542,9 @@ def test_con_la_app_del_iphone_tocar_abre_la_app_en_el_aviso(rep, servidor, tmp_
     ajustes.write_text('app_iphone = "secreavisos"\n', encoding="utf-8")
     monkeypatch.setenv("SECRETARIA_AVISOS_TOML", str(ajustes))
     rep.emitir(ev())
-    [push] = servidor.descifrados()
+    [push] = servidor.recibidos
     fila = eventos.Libro(rep.raiz).por_clave("ci:demo:main:test")
     assert push["url"] == f"secreavisos://a/{fila.short_id}"
-    assert "[Abrir en GitHub](https://github.com/demo/demo/actions/runs/1)" in push["markdown"]
 
 
 def test_un_esquema_raro_de_app_no_se_usa(tmp_path):
@@ -563,47 +556,25 @@ def test_un_esquema_raro_de_app_no_se_usa(tmp_path):
 # --- canal por grupo (plan-avisos-app, contrato-apns) -------------------------------------
 
 
-def test_ajustes_sin_canal_es_la_app(tmp_path):
-    """19-12-2026: todos los avisos por La secre. Una instalación nueva no
-    tiene `avisos.toml` y no debe caer a Bark."""
-    ruta = tmp_path / "avisos.toml"
-    ruta.write_text('chat = "1"\n')
-    ajustes = Ajustes.leer(ruta)
-    assert (ajustes.canal, ajustes.canales, ajustes.agrupar) == ("app", (), "todo")
-    assert ajustes.usa_app and Ajustes().usa_app
-    assert Ajustes.leer(tmp_path / "no-existe.toml").canal == "app"
-
-
-def test_ajustes_lee_canal_canales_y_agrupar(tmp_path):
+def test_ajustes_lee_agrupar_e_ignora_los_canales_de_antes(tmp_path):
     ruta = tmp_path / "avisos.toml"
     ruta.write_text('canal = "ambos"\nagrupar = "grupo"\n[canales]\ncaja = "app"\nci = "bark"\n')
-    ajustes = Ajustes.leer(ruta)
-    assert ajustes.canal == "ambos" and ajustes.agrupar == "grupo"
-    assert dict(ajustes.canales) == {"caja": "app", "ci": "bark"} and ajustes.usa_app
-
-
-def test_ajustes_un_canal_viejo_o_raro_vale_la_app(tmp_path):
-    ruta = tmp_path / "avisos.toml"
-    ruta.write_text('canal = "temas"\nagrupar = 3\n[canales]\nci = "app"\nnoexiste = "app"\n'
-                    'caja = "paloma"\n')
-    ajustes = Ajustes.leer(ruta)
-    assert ajustes.canal == "app" and ajustes.agrupar == "todo"
-    assert dict(ajustes.canales) == {"ci": "app"}
-    ruta.write_text('canal = ["app"]\ncanales = "app"\n')
-    assert Ajustes.leer(ruta).canal == "app"
+    assert Ajustes.leer(ruta) == Ajustes(agrupar="grupo")
+    ruta.write_text('canal = ["app"]\nagrupar = 3\n')
+    assert Ajustes.leer(ruta) == Ajustes() == Ajustes.leer(tmp_path / "no-existe.toml")
 
 
 def test_el_push_lleva_el_short_id_del_aviso(rep, servidor):
     assert rep.emitir(ev()) == "enviado"
     fila = rep.libro.por_clave("ci:demo:main:test")
-    assert servidor.descifrados()[-1]["aviso"] == fila.short_id
+    assert servidor.recibidos[-1]["aviso"] == fila.short_id
 
 
-def test_resolver_lo_cierra_en_local_y_lo_borra_de_bark(rep, servidor):
+def test_resolver_lo_cierra_en_local_y_lo_borra_de_la_app(rep, servidor):
     rep.emitir(ev())
     fila = rep.libro.por_clave("ci:demo:main:test")
     assert rep.resolver(fila.short_id) == "borrado"
-    assert servidor.recibidos[-1] == {"id": bark.id_de("ci:demo:main:test"), "delete": "1"}
+    assert servidor.recibidos[-1] == {"id": pushes.id_de("ci:demo:main:test"), "delete": "1"}
     assert rep.libro.buscar(fila.short_id).estado == "resuelto"
     assert rep.resolver(fila.short_id) == "ya-resuelto"
     assert rep.resolver("zzzzzzzz") is None

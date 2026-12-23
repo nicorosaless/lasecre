@@ -1,8 +1,8 @@
 """Pinta una tarjeta en el HTML de la Bot API de Telegram.
 
-Desde plan-secre-bark solo quedan tres clases: `necesito` (algo que espera a
+Solo quedan tres clases: `necesito` (algo que espera a
 La persona), `caso` (lo aprendido) e `informe` (el buenos días)
-(`tarjetas.CLASES`); los avisos van a Bark (`lasecre.pushes`).
+(`tarjetas.CLASES`); los avisos van a la app (`lasecre.pushes`).
 
 La primera línea es la `cabecera` tal cual, una frase que dice qué pasa y qué
 tiene que hacer la persona («Tengo listo el correo a Laura sobre el TFG. Míralo:»),
@@ -34,11 +34,10 @@ from __future__ import annotations
 import html as _html
 import re
 import unicodedata
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, TypeVar
 from urllib.parse import urlsplit
-from zoneinfo import ZoneInfo
 
 from lasecre.tarjetas import Boton, Tarjeta, filas, url_valida
 from lasecre.instancia import zona_local

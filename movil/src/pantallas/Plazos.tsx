@@ -104,6 +104,23 @@ const FilaPlazo = memo(function FilaPlazo({ p, declarada, onDeclarar }: { p: Pla
   );
 });
 
+/** Una fuente no contesta: qué pasa, de cuándo es lo que se ve y volver a probar. */
+function NoPuedoLeer({ titulo, texto, ocupado, alReintentar }: { titulo: string; texto: string; ocupado: boolean; alReintentar: () => void }) {
+  const t = useTema();
+  return (
+    <View accessibilityLiveRegion="polite" style={[{ flexDirection: "row", gap: 12, padding: 16, borderRadius: R.tarjeta, backgroundColor: t.card, marginBottom: 6 }, t.cardShadow ? SOMBRA.e1 : null]}>
+      <Baldosa n="cloudoff" color={t.hot} />
+      <View style={{ flex: 1 }}>
+        <Text style={[F.fila, { color: t.t1 }]}>{titulo}</Text>
+        <Text style={[F.p14, { color: t.t2, marginTop: 2 }]}>{texto}</Text>
+        <Boton pequeno icono="retry" disabled={ocupado} style={{ marginTop: 10 }} onPress={alReintentar}>
+          Reintentar ahora
+        </Boton>
+      </View>
+    </View>
+  );
+}
+
 /* ---------- modo real: `GET /api/plazos` ---------- */
 
 type AlAcciones = (p: FilaPlazo, ancla: React.RefObject<VistaRef | null>) => void;
@@ -292,19 +309,7 @@ function PlazosReales() {
     <PaginaPestana alRecargar={recargar} encima={aviso}>
       <Titulo>Plazos</Titulo>
       {error ? (
-        <View
-          accessibilityLiveRegion="polite"
-          style={[{ flexDirection: "row", gap: 12, padding: 16, paddingHorizontal: 16, borderRadius: R.tarjeta, backgroundColor: t.card, marginBottom: 6 }, t.cardShadow ? SOMBRA.e1 : null]}
-        >
-          <Baldosa n="cloudoff" color={t.hot} />
-          <View style={{ flex: 1 }}>
-            <Text style={[F.fila, { color: t.t1 }]}>No puedo leer tus plazos</Text>
-            <Text style={[F.p14, { color: t.t2, marginTop: 2 }]}>{datos ? `${error}. Lo que ves es lo último que leí.` : error}</Text>
-            <Boton pequeno icono="retry" disabled={cargando} style={{ marginTop: 10 }} onPress={() => void recargar()}>
-              Reintentar ahora
-            </Boton>
-          </View>
-        </View>
+        <NoPuedoLeer titulo="No puedo leer tus plazos" texto={datos ? `${error}. Lo que ves es lo último que leí.` : error} ocupado={cargando} alReintentar={() => void recargar()} />
       ) : null}
       {!datos && cargando ? <ActivityIndicator color={t.t2} style={{ marginTop: 24 }} /> : null}
       {datos && !vigentes.length ? (
@@ -393,34 +398,21 @@ function PlazosDemo() {
     <PaginaPestana>
       <Titulo>Plazos</Titulo>
       {errorFuente ? (
-        <View
-          accessibilityLiveRegion="polite"
-          style={[{ flexDirection: "row", gap: 12, padding: 16, paddingHorizontal: 16, borderRadius: R.tarjeta, backgroundColor: t.card, marginBottom: 6 }, t.cardShadow ? SOMBRA.e1 : null]}
-        >
-          <Baldosa n="cloudoff" color={t.hot} />
-          <View style={{ flex: 1 }}>
-            <Text style={[F.fila, { color: t.t1 }]}>No puedo leer el campus</Text>
-            <Text style={[F.p14, { color: t.t2, marginTop: 2 }]}>
-              {reintento === "cargando"
-                ? "Reintentando…"
-                : reintento === "hecho"
-                  ? "Sigue sin responder a las 18:47. Lo intento otra vez a las 19:00. Lo que ves de él es de las 18:05."
-                  : "No responde desde las 18:10. Lo que ves de él es de las 18:05. Lo vuelvo a intentar a las 19:00."}
-            </Text>
-            <Boton
-              pequeno
-              icono="retry"
-              disabled={reintento === "cargando"}
-              style={{ marginTop: 10 }}
-              onPress={() => {
-                setReintento("cargando");
-                setTimeout(() => setReintento("hecho"), 1200);
-              }}
-            >
-              Reintentar ahora
-            </Boton>
-          </View>
-        </View>
+        <NoPuedoLeer
+          titulo="No puedo leer el campus"
+          texto={
+            reintento === "cargando"
+              ? "Reintentando…"
+              : reintento === "hecho"
+                ? "Sigue sin responder a las 18:47. Lo intento otra vez a las 19:00. Lo que ves de él es de las 18:05."
+                : "No responde desde las 18:10. Lo que ves de él es de las 18:05. Lo vuelvo a intentar a las 19:00."
+          }
+          ocupado={reintento === "cargando"}
+          alReintentar={() => {
+            setReintento("cargando");
+            setTimeout(() => setReintento("hecho"), 1200);
+          }}
+        />
       ) : (
         <Pressable
           accessibilityRole="button"

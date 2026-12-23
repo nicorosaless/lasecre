@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from lasecre import aprobaciones, borradores, cajita, chat_app, instancia
+from lasecre import aprobaciones, cajita, chat_app, instancia
 from lasecre.almacen import Almacen, TipoSolicitud
 from lasecre.rutas import Rutas
 from lasecre.servicio import PropietarioSinDefinir, SecretariaError, Servicio

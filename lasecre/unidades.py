@@ -41,7 +41,6 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
-SISTEMAS = ("systemd", "launchd")
 PREFIJO = "org.lasecre"
 APP_TAILSCALE = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 # Lo mínimo para que un servicio de launchd encuentre lo de Homebrew y del sistema.

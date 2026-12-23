@@ -203,7 +203,7 @@ def test_pendientes_de_aviso(ruta):
     cx.anotar("gmail_upc", False, "invalid_grant", ahora=T0 + timedelta(hours=2))  # auth reciente
     for i in range(3):                                                           # breaker abierto
         cx.anotar("calendar", False, CALENDAR_410, ahora=T0 + timedelta(minutes=i))
-    cx.anotar("bark", False, "502 Bad Gateway", ahora=T0)                         # red, cerrado
+    cx.anotar("telegram", False, "502 Bad Gateway", ahora=T0)                         # red, cerrado
     cx.anotar("atenea", True, ahora=T0)
     for i in range(3):                                                           # ya avisado
         cx.anotar("whatsapp", False, "invalid_grant", ahora=T0 + timedelta(minutes=i))
@@ -290,7 +290,7 @@ def test_dos_gmail_se_distinguen_por_la_cuenta():
 @privado.modulo("lasecre_t3")
 def test_lo_interno_es_servicio_o_mcp():
     assert cx.para_la_app({"nombre": "t3_mcp"})["clase"] == "mcp"
-    for nombre in ("bark", "cliproxy", "enlace_t3", "antigravity"):
+    for nombre in ("cliproxy", "enlace_t3", "antigravity"):
         assert cx.para_la_app({"nombre": nombre})["clase"] == "servicio", nombre
 
 

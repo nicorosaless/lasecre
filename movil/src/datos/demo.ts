@@ -277,45 +277,5 @@ export const CONEXIONES: Conexion[] = [
 /* ---------- Avisos ---------- */
 
 export type Modo = "la" | "son" | "sil" | "res" | "off" | "urg";
-export const MODOS: Record<Modo, string> = {
-  la: "Live Activity",
-  son: "Con sonido",
-  sil: "Sin sonido",
-  res: "Solo resumen",
-  off: "Nada",
-  urg: "Solo urgentes",
-};
-export const SUB_MODO: Partial<Record<Modo, string>> = { urg: "Live Activity de plazos confirmados de menos de 6 h" };
-export type Plantilla = "normal" | "examenes" | "off";
-export const PLANTILLAS: Record<Plantilla, Modo[]> = {
-  normal: ["la", "son", "son", "sil", "son", "sil", "off"],
-  examenes: ["la", "sil", "son", "res", "res", "res", "off"],
-  off: ["urg", "res", "res", "res", "res", "res", "off"],
-};
-export const CAPTION: Record<Plantilla | "custom", string> = {
-  normal: "Lo de siempre: suena lo importante y lo demás espera.",
-  examenes: "Solo lo de la universidad suena. Lo demás espera al resumen.",
-  off: "Nada suena ni aparece. Lo que llegue te espera en el resumen. Solo pasa la Live Activity de un plazo confirmado que venza en menos de 6 h.",
-  custom: "Has cambiado algún grupo a mano. Elige una plantilla para volver a ella.",
-};
-export const GRUPOS_AVISOS: { icono: NombreIcono; nombre: string }[] = [
-  { icono: "book", nombre: "Campus virtual" },
-  { icono: "env", nombre: "Correo de la universidad" },
-  { icono: "cal", nombre: "Calendario" },
-  { icono: "srv", nombre: "La caja de casa" },
-  { icono: "branch", nombre: "GitHub" },
-  { icono: "term", nombre: "T3 Code" },
-  { icono: "coin", nombre: "Cuentas" },
-];
 
 /* ---------- Actividad ---------- */
-
-export const ACTIVIDAD_HOY: { icono: NombreIcono; t: string; d: string; h: string }[] = [
-  { icono: "book", t: "Pasada por el campus", d: "Nada nuevo desde las 17:58", h: "18:46" },
-  { icono: "bell", t: "Avisos de GitHub", d: "Los pasé a «Solo resumen», como pediste", h: "18:33" },
-  { icono: "key", t: "Token del campus", d: "Te lo pedí en el chat: el de antes caducó ayer", h: "18:32" },
-  { icono: "env", t: "Respuesta al profesor de CAP-GIA", d: "Esperando tu aprobación", h: "18:32" },
-  { icono: "download", t: "Enunciado del Lab 9", d: "Esperando tu aprobación", h: "18:32" },
-  { icono: "env", t: "Correo a la profesora de APRNS", d: "Esperando tu aprobación", h: "18:31" },
-  { icono: "book", t: "Pasada por el campus", d: "Rúbrica nueva en PROP", h: "17:58" },
-];

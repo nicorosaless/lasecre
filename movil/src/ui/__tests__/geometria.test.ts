@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { arrastreCajon, cajonQuedaAbierto, deslizamientoFila, posTramo, pulgarSegmentado, resuelveAlSoltar, subidaCompositor } from "../geometria";
+import { arrastreCajon, cajonQuedaAbierto, deslizamientoFila, pulgarSegmentado, resuelveAlSoltar, subidaCompositor } from "../geometria";
 
 test("sin medir aún, no hay pulgar (nunca nace con ancho 0)", () => {
   assert.equal(pulgarSegmentado(0, 3, 0), null);
@@ -25,12 +25,6 @@ test("el compositor no se mueve si el teclado no llega a él", () => {
 
 test("con el teclado, el compositor queda 8 pt por encima", () => {
   assert.equal(subidaCompositor(336, 96), 248);
-});
-
-test("un plano partido en filas (lista virtualizada): esquinas solo en los extremos", () => {
-  assert.equal(posTramo(0, 1), "sola");
-  assert.deepEqual([0, 1, 2].map((i) => posTramo(i, 3)), ["primera", "media", "ultima"]);
-  assert.deepEqual([0, 1].map((i) => posTramo(i, 2)), ["primera", "ultima"]);
 });
 
 test("cajón: el arrastre se acota a un lado según esté abierto o cerrado", () => {

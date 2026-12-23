@@ -1,4 +1,4 @@
-"""Lo proactivo se regula hablando (plan-secre-bark, punto 12).
+"""Lo proactivo se regula hablando.
 
 «No me avises de X», «avísame siempre de Y», «eso no me importa»: la secre lo
 guarda como una regla legible en `~/.config/secretaria-upc/avisos-reglas.toml`
@@ -36,14 +36,12 @@ import tomllib
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from lasecre import similitud
 from lasecre.util.fs import escribir_atomico
 from lasecre.instancia import zona_local
 
 ACCIONES = ("silenciar", "subir", "bajar")
-FILTROS = ("grupo", "origen", "remitente", "repo", "palabras")
 ZONA = zona_local()
 
 
@@ -51,7 +49,7 @@ def ruta_reglas() -> Path:
     propia = os.environ.get("SECRETARIA_AVISOS_REGLAS")
     if propia:
         return Path(propia)
-    from lasecre.bark import casa
+    from lasecre.util.fs import casa
     from lasecre.rutas import raiz_config_instancia
 
     return raiz_config_instancia(casa()) / "avisos-reglas.toml"
@@ -242,7 +240,7 @@ def anadir(regla: Regla, ruta: Path | None = None) -> Path:
     ruta = ruta or ruta_reglas()
     ruta.parent.mkdir(parents=True, exist_ok=True)
     previo = ruta.read_text(encoding="utf-8") if ruta.exists() else (
-        "# Reglas de avisos de la secre (plan-secre-bark, punto 12). Se editan a mano\n"
+        "# Reglas de avisos de la secre. Se editan a mano\n"
         "# o diciéndoselo a la secre. Ejemplo: config/avisos-reglas.ejemplo.toml\n")
     nuevo = previo.rstrip("\n") + "\n\n" + regla.como_toml()
     tomllib.loads(nuevo)  # si no queda TOML válido, no se escribe

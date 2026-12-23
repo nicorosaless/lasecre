@@ -601,10 +601,6 @@ export function useDemoNavegador(): DemoNavegador {
   return c;
 }
 
-export function useTareas(): Tarea[] {
-  return useEstadoNavegador().tareas;
-}
-
 /** Una tarea en marcha o ya parada en este hilo, por id. */
 export function useTarea(id: string | undefined): Tarea | null {
   const s = useEstadoNavegador();
@@ -612,22 +608,9 @@ export function useTarea(id: string | undefined): Tarea | null {
   return s.tareas.find((t) => t.id === id) ?? s.anteriores.find((t) => t.id === id) ?? null;
 }
 
-export function useTareaViva(): Tarea | null {
-  return useEstadoNavegador().tareaViva;
-}
-
-export function useTareaEnCola(): Tarea | null {
-  return useEstadoNavegador().tareaEnCola;
-}
-
 export function useFotograma(tareaId: string | undefined): Fotograma | null {
   const f = useEstadoNavegador().fotogramas;
   return tareaId ? (f[tareaId] ?? null) : null;
-}
-
-export function usePasos(tareaId: string | undefined): Paso[] {
-  const p = useEstadoNavegador().pasos;
-  return tareaId ? (p[tareaId] ?? SIN_PASOS) : SIN_PASOS;
 }
 
 /** La tarea que conduce Naru ahora mismo, si hay: la que para el botón del compositor. */

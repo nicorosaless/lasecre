@@ -79,7 +79,7 @@ def test_el_estado_lleva_grupos_opciones_y_dispositivos_sin_secretos(caja):
     assert [o["id"] for o in estado["opciones"]] == list(avisos.NIVELES)
     assert set(estado["opciones"][0]) == {"id", "nombre", "detalle"}
     assert set(estado["niveles"]) == set(avisos.ORDEN_GRUPOS)
-    assert {"silencio", "agrupar", "canal", "usa_app"} <= set(estado)
+    assert {"silencio", "agrupar"} <= set(estado)
     assert estado["dispositivo"]["emparejado"] is True
     assert estado["dispositivo"]["dispositivos"] == [
         {"nombre": "iPhone de prueba", "entorno": "sandbox", "version": "202612151050",
@@ -252,7 +252,7 @@ def test_post_guarda_preserva_lo_demas_y_devuelve_el_estado(servidor):
     assert [g["id"] for g in cuerpo["grupos"]] == list(avisos.ORDEN_GRUPOS)
     leidos = avisos.Ajustes.leer()
     assert leidos.nivel_de("correo") == "urgente" and leidos.agrupar == "grupo"
-    assert leidos.canal == "ambos" and leidos.chat == "12345" and dict(leidos.canales) == {"ci": "app"}
+    assert leidos.chat == "12345"
     assert pedir(base + "/api/ajustes", token=emp.token)[1] == cuerpo
 
 

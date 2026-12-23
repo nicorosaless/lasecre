@@ -1,18 +1,17 @@
 /**
- * Bandeja v3, dirección B «Primero lo importante» (maqueta `docs/lasecre/maquetas/bandeja-v3.html`,
- * aprobada el martes 15 de diciembre de 2026). Puro, para probarlo en Node.
+ * Bandeja v4 (martes 22 de diciembre de 2026). Puro, para probarlo en Node.
  *
- * - La secre decide qué es importante (`importante`, `pide_respuesta`, `vigilando`, `vence`); la
- *   app no tiene reglas de urgencia propias. Con un enlace viejo sin esos campos, lo urgente cuenta
- *   como importante.
- * - «Para ti»: una tarjeta por asunto. «El resto»: un grupo con margen. «Por tema»: un bloque por
- *   tema con tres filas y «Ver más».
- * - Pastillas: Sin leer · Piden respuesta · Hoy · los temas con más cosas · Vigilando, más las que
- *   guardas tú. La app no nombra instituciones: los temas y los orígenes de los módulos llegan
- *   en los datos.
+ * - «Te toca»: solo lo que espera algo de ti y sigue vivo. Lo vencido, lo urgente de hace días y lo
+ *   que está esperando a otro no salen ahí.
+ * - Lo demás, por días. Lo que se repite de un mismo sitio (tu ordenador, un proyecto, los correos
+ *   que esperan contestación) ocupa una sola fila, un montón que se abre aparte.
+ * - Con un filtro puesto, la lista es plana: lo que coincide, por días.
+ * - Qué es importante y qué pide respuesta lo decide la secre (`importante`, `pide_respuesta`,
+ *   `vigilando`, `vence`). La app no nombra instituciones: los orígenes de los módulos llegan en los datos.
  */
 import type { AvisoApi } from "../api/tipos";
-import { diasEntre, horaCorta, leerFecha, textoPlano } from "./adaptar";
+import { diasEntre, fechaLarga, hora, leerFecha, textoPlano } from "./adaptar";
+import { marcaDe, type Marca } from "./conexiones";
 
 /** Los del núcleo; lo que ponga un módulo es `otro` (con su nombre en `origenNombre`). */
 export type Origen = "correo" | "mensajes" | "calendario" | "sistema" | "otro";
@@ -51,9 +50,11 @@ export type Elemento = {
   tema: string | null;
   importante: boolean;
   urgente: boolean;
-  /** «Vence hoy · Atenea», «Pide respuesta · Marta Vidal», «Vigilando» */
+  /** por qué te toca: «Vence hoy a las 23:59 · Campus virtual». Lo que solo pide respuesta no lleva nada: ya está en «Te toca» */
   motivo: string;
   vence: Date | null;
+  /** avisaba de un plazo que ya pasó: no se enseña, pero se puede buscar */
+  caducado: boolean;
   resuelto: boolean;
   aviso: AvisoApi;
 };
@@ -92,37 +93,66 @@ export function origenAviso(a: AvisoApi): Origen {
   return casaOrigen(fuente) ?? casaOrigen(a.grupo ?? "") ?? "otro";
 }
 
-/** El nombre que se enseña del origen: el del núcleo, el de la fuente o lo que mande el módulo («Notion»). */
+const mayus = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+const DOMINIO = /^[\w-]+(\.[\w-]+)+$/;
+
+/**
+ * El nombre que se enseña del origen: el del núcleo, el de la fuente («Campus virtual») o el del
+ * grupo («Proyectos»). Un dominio suelto o el nombre del correo no dicen de dónde viene.
+ */
 export function nombreDeOrigen(a: AvisoApi, origen: Origen): string {
   if (origen !== "otro") return NOMBRE_ORIGEN[origen];
   const fuente = a.fuente && typeof a.fuente === "object" ? String((a.fuente as { nombre?: string }).nombre ?? "").trim() : "";
-  if (fuente) return fuente;
-  const crudo = (a.origen ?? "").trim().split(/[/:]/).pop() ?? "";
-  return crudo ? crudo.charAt(0).toUpperCase() + crudo.slice(1) : "";
+  if (fuente && !DOMINIO.test(fuente) && !casaOrigen(fuente)) return mayus(fuente);
+  if (a.grupo_nombre?.trim()) return a.grupo_nombre.trim();
+  return mayus((a.origen ?? "").trim().split(/[/:]/).pop() ?? "");
+}
+
+const SIN_NOMBRE = /no[-_. ]?reply|no respon|notification/i;
+
+/** Quién lo manda, sin la dirección: «Laura Sanz». Un «no-reply» se llama como su dominio. */
+export function nombreDeRemitente(de: string): string {
+  const correo = /<?([^\s<>"]+)@([^\s<>"]+)>?\s*$/.exec(de);
+  const nombre = textoPlano(de.replace(/<[^>]*>?\s*$/, "")).replace(/^["']+|["']+$/g, "").trim();
+  if (nombre && !nombre.includes("@") && !SIN_NOMBRE.test(nombre)) return nombre;
+  if (!correo) return nombre;
+  return SIN_NOMBRE.test(correo[1]!) || SIN_NOMBRE.test(nombre) ? correo[2]! : correo[1]!;
 }
 
 const esUrgente = (a: AvisoApi) => a.urgencia === "alta" || a.urgencia === "critica";
 
-/**
- * Dónde va la fecha de una fila: la hora o «Ayer» caben al lado del título; una
- * fecha entera («El sábado 12 de diciembre») se comería el título, así que baja
- * a su propia línea.
- */
-export function fechaFila(d: Date | null, ahora: Date): { lado: string; debajo: string } {
-  if (!d) return { lado: "", debajo: "" };
-  const texto = horaCorta(d.toISOString(), ahora);
-  return texto.length <= 5 ? { lado: texto, debajo: "" } : { lado: "", debajo: texto };
+const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+
+/** La fecha al lado del nombre: «9:34» hoy, «Ayer», «Viernes» esta semana y «12 de diciembre» antes. `bajoSuDia`: en la lista, debajo de «Ayer», la hora. */
+export function fechaFila(d: Date | null, ahora: Date, bajoSuDia = false): string {
+  if (!d) return "";
+  const n = diasEntre(d, ahora);
+  if (n === 0 || (n === -1 && bajoSuDia)) return hora(d);
+  if (n === -1) return "Ayer";
+  if (n < 0 && n > -7) return mayus(DIAS[d.getDay()]!);
+  return fechaLarga(d, ahora).replace(/^\S+ /, "");
 }
 
-/** «Vence hoy», «Vence mañana», «Vence el jueves». `null` si ya pasó o no hay fecha. */
+/** «Vence hoy a las 23:59», «Vence mañana», «Vence el jueves», «Vence el lunes 11 de enero». */
 export function textoVence(vence: Date | null, ahora: Date): string | null {
   if (!vence) return null;
   const n = diasEntre(vence, ahora);
-  if (n < 0) return "Venció";
-  if (n === 0) return "Vence hoy";
-  if (n === 1) return "Vence mañana";
-  if (n < 7) return `Vence el ${["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"][vence.getDay()]}`;
-  return null;
+  if (vence < ahora) return n === 0 ? "Ha vencido hoy" : n === -1 ? "Venció ayer" : `Venció el ${fechaLarga(vence, ahora)}`;
+  if (n === 0) return `Vence hoy a las ${hora(vence)}`;
+  if (n === 1) return `Vence mañana a las ${hora(vence)}`;
+  if (n < 7) return `Vence el ${DIAS[vence.getDay()]}`;
+  return `Vence el ${fechaLarga(vence, ahora)}`;
+}
+
+/** «Laura Sanz te pide…» o «Laura Sanz: la memoria», con el nombre ya encima, se queda en «Te pide…» y «La memoria». */
+export function sinElNombre(asunto: string, quien: string): string {
+  for (const n of [quien, quien.split(" ")[0] ?? ""]) {
+    if (n.length < 3 || plano(asunto.slice(0, n.length)) !== plano(n)) continue;
+    const resto = asunto.slice(n.length);
+    // detrás tiene que venir «:» o un verbo: «Google Calendar» no es Google haciendo algo
+    if (/^:\s*\S/.test(resto) || /^ \p{Ll}/u.test(resto)) return mayus(resto.replace(/^:?\s*/, ""));
+  }
+  return asunto;
 }
 
 export function elementoDeAviso(a: AvisoApi, ahora: Date): Elemento {
@@ -135,17 +165,19 @@ export function elementoDeAviso(a: AvisoApi, ahora: Date): Elemento {
   const urgente = esUrgente(a);
   const importante = a.importante ?? (urgente || pideRespuesta || vigilando);
   const origenNombre = nombreDeOrigen(a, origen);
-  const quien = textoPlano(a.de || "") || origenNombre || NOMBRE_ORIGEN.otro;
+  const quien = nombreDeRemitente(a.de || "") || (origen === "sistema" && a.grupo !== "caja" ? a.grupo_nombre : "") || origenNombre || NOMBRE_ORIGEN.otro;
   const venceTxt = textoVence(vence, ahora);
-  const conFuente = venceTxt ? [venceTxt, fuenteVence, a.plazo_confirmado === true ? "" : "sin confirmar"].filter(Boolean).join(" · ") : "";
-  const motivo =
-    a.motivo || (conFuente ? conFuente : pideRespuesta ? `Pide respuesta · ${quien}` : vigilando ? "Vigilando" : urgente ? "Urgente" : "");
+  const motivo = venceTxt
+    ? [venceTxt, mayus(fuenteVence), a.plazo_confirmado === true ? "" : "Sin confirmar"].filter(Boolean).join(" · ")
+    : a.motivo && !urgente && !pideRespuesta
+      ? a.motivo
+      : "";
   return {
     id: a.id,
     origen,
     origenNombre,
     quien,
-    asunto: textoPlano(a.titulo_completo || a.titulo) || "Sin título",
+    asunto: sinElNombre(textoPlano(a.asunto || a.titulo_completo || a.titulo), quien) || "Sin título",
     detalle: textoPlano(a.resumen),
     cuando: leerFecha(a.ultima)?.d ?? null,
     // un enlace viejo no sabe qué has leído: no se marca nada como nuevo
@@ -157,9 +189,34 @@ export function elementoDeAviso(a: AvisoApi, ahora: Date): Elemento {
     urgente,
     motivo,
     vence,
+    caducado: !!vence && vence < ahora && a.cierre === "info",
     resuelto: a.resuelto,
     aviso: a,
   };
+}
+
+const BUZON_DE_MARCA = /no.?reply|notif|news|team|hello|info|support|alert|update/i;
+
+/** Lo que va a la izquierda: el logo si es una marca conocida, la inicial si es alguien, y una ilustración para lo demás. */
+export function marcaDeElemento(e: Elemento): Marca {
+  const fuente = e.aviso.fuente && typeof e.aviso.fuente === "object" ? plano(String((e.aviso.fuente as { nombre?: string }).nombre ?? "")) : "";
+  if (e.origen === "sistema") return fuente === "github" ? marcaDe("github", "GitHub") : { tipo: "ilus", n: e.aviso.grupo === "t3" ? "portatil" : "servidor" };
+  if (e.aviso.productor === "lazos" || e.vigilando) return { tipo: "ilus", n: "reloj-arena" };
+  if (e.origen === "correo" || e.origen === "mensajes") {
+    const [, buzon = "", dominio = ""] = /([^\s<>"]*)@([^\s<>"]+)/.exec(e.aviso.de ?? "") ?? [];
+    const nombre = plano(e.quien.replace(/\(.*\)/, ""));
+    const casa = dominio.toLowerCase().split(".").at(-2) ?? "";
+    // el logo es de la marca cuando escribe la marca, no una persona con correo de esa casa
+    const esLaMarca = casa.length > 2 && (nombre.includes(casa) || BUZON_DE_MARCA.test(buzon));
+    for (const slug of [esLaMarca ? casa : "", nombre]) {
+      const m = slug ? marcaDe(slug, e.quien) : null;
+      if (m?.tipo === "logo") return m;
+    }
+    return marcaDe("", e.quien);
+  }
+  if (e.origen === "calendario") return { tipo: "ilus", n: "agenda" };
+  if (e.vence) return { tipo: "ilus", n: "entrega" };
+  return { tipo: "ilus", n: e.aviso.grupo === "agenda" ? "agenda" : e.origenNombre === "Proyectos" ? "grupo" : "bustia" };
 }
 
 /* ---------- pastillas y filtros ---------- */
@@ -175,17 +232,6 @@ export type Pastilla = { id: string; nombre: string; sel: Seleccion; propia?: bo
 
 export const NOMBRE_ESTADO: Record<Estado, string> = { sin_leer: "Sin leer", piden_respuesta: "Piden respuesta", vigilando: "Vigilando", hecho: "Hecho" };
 export const NOMBRE_CUANDO: Record<Cuando, string> = { hoy: "Hoy", semana: "Esta semana", mes: "Este mes" };
-
-/** Las de siempre, en el orden de la maqueta. Entre «Hoy» y «Vigilando» van los temas (ver `pastillasVisibles`). */
-export const PASTILLAS_FIJAS: Pastilla[] = [
-  { id: "sin_leer", nombre: "Sin leer", sel: { ...SIN_FILTRO, estados: ["sin_leer"] } },
-  { id: "piden_respuesta", nombre: "Piden respuesta", sel: { ...SIN_FILTRO, estados: ["piden_respuesta"] } },
-  { id: "hoy", nombre: "Hoy", sel: { ...SIN_FILTRO, cuando: ["hoy"] } },
-  { id: "vigilando", nombre: "Vigilando", sel: { ...SIN_FILTRO, estados: ["vigilando"] } },
-];
-
-/** Cuántos temas salen como pastilla: los que más cosas abiertas tienen. */
-export const TEMAS_EN_PASTILLA = 2;
 
 /** Lunes = 0. */
 const diaSemana = (d: Date) => (d.getDay() + 6) % 7;
@@ -232,7 +278,7 @@ export function casaSeleccion(e: Elemento, sel: Seleccion, ahora: Date, salvo?: 
 }
 
 export function filtrar(es: readonly Elemento[], sel: Seleccion, ahora: Date): Elemento[] {
-  return es.filter((e) => casaSeleccion(e, sel, ahora));
+  return es.filter((e) => !e.caducado && casaSeleccion(e, sel, ahora));
 }
 
 export const vacia = (sel: Seleccion) => SECCIONES.every((s) => sel[s].length === 0);
@@ -242,31 +288,23 @@ export function mismaSeleccion(a: Seleccion, b: Seleccion): boolean {
   return SECCIONES.every((s) => igual(a[s], b[s]));
 }
 
-export type ChipPastilla = { id: string; nombre: string; cuenta: number; propia: boolean; sel: Seleccion };
+export type ChipPastilla = { id: string; nombre: string; propia: boolean; sel: Seleccion };
 
-/** Las pastillas de tema: los temas que pone la secre con más cosas abiertas, sin «Otros». */
-export function pastillasDeTema(es: readonly Elemento[], ahora: Date): Pastilla[] {
-  const cuenta = new Map<string, number>();
-  for (const e of filtrar(es, SIN_FILTRO, ahora)) {
-    const t = temaDe(e);
-    if (t && plano(t) !== "otros") cuenta.set(t, (cuenta.get(t) ?? 0) + 1);
-  }
-  return [...cuenta.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "es"))
-    .slice(0, TEMAS_EN_PASTILLA)
-    .map(([t]) => ({ id: `tema:${plano(t)}`, nombre: t, sel: { ...SIN_FILTRO, temas: [t] } }));
+/** Los del núcleo en su orden y los de los módulos detrás, por nombre: así no bailan al archivar. */
+function ordenOrigenes(claves: Iterable<ClaveOrigen>): ClaveOrigen[] {
+  const nucleo: string[] = (Object.keys(NOMBRE_ORIGEN) as Origen[]).filter((o) => o !== "otro");
+  const hay = new Set(claves);
+  return [...nucleo.filter((o) => hay.has(o)), ...[...hay].filter((k) => !nucleo.includes(k)).sort((a, b) => nombreClaveOrigen(a).localeCompare(nombreClaveOrigen(b), "es"))];
 }
 
-/** Las pastillas que se ven: las fijas con algo (Sin leer y Piden respuesta siempre), los temas y las tuyas. */
+/** Los filtros rápidos: un origen por pastilla y, al final, los que guardas tú. */
 export function pastillasVisibles(es: readonly Elemento[], propias: readonly Pastilla[], ahora: Date): ChipPastilla[] {
-  const fuera: ChipPastilla[] = [];
-  const [sinLeer, piden, hoy, vigilando] = PASTILLAS_FIJAS;
-  for (const p of [sinLeer!, piden!, hoy!, ...pastillasDeTema(es, ahora), vigilando!, ...propias]) {
-    const cuenta = filtrar(es, p.sel, ahora).length;
-    const siempre = p.id === "sin_leer" || p.id === "piden_respuesta" || !!p.propia;
-    if (cuenta || siempre) fuera.push({ id: p.id, nombre: p.nombre, cuenta, propia: !!p.propia, sel: p.sel });
-  }
-  return fuera;
+  const claves = ordenOrigenes(filtrar(es, SIN_FILTRO, ahora).map(claveOrigen));
+  return [
+    // con un solo origen no hay nada que elegir
+    ...(claves.length > 1 ? claves : []).map((k) => ({ id: `origen:${k}`, nombre: nombreClaveOrigen(k), propia: false, sel: { ...SIN_FILTRO, origenes: [k] } })),
+    ...propias.map((p) => ({ id: p.id, nombre: p.nombre, propia: true, sel: p.sel })),
+  ];
 }
 
 export type OpcionHoja<K extends string> = { clave: K; nombre: string; cuenta: number; on: boolean };
@@ -292,13 +330,10 @@ export function alternarEn<S extends Seccion>(sel: Seleccion, s: S, valor: Selec
  * en las otras secciones (dentro de la suya, basta una).
  */
 export function hojaFiltros(es: readonly Elemento[], sel: Seleccion, ahora: Date): HojaFiltros {
-  const cuenta = (s: Seccion, casa: (e: Elemento) => boolean) => es.filter((e) => casaSeleccion(e, sel, ahora, s) && casa(e)).length;
-  // los del núcleo en su orden; los de los módulos detrás, por nombre. Como en Tema y Estado, una
-  // opción que existe pero no casa con lo demás se queda (apagada, a 0)
-  const nucleo: string[] = (Object.keys(NOMBRE_ORIGEN) as Origen[]).filter((o) => o !== "otro");
-  const claves = new Set(es.map(claveOrigen));
-  for (const k of sel.origenes) claves.add(k);
-  const orden = [...nucleo.filter((o) => claves.has(o)), ...[...claves].filter((k) => !nucleo.includes(k)).sort((a, b) => nombreClaveOrigen(a).localeCompare(nombreClaveOrigen(b), "es"))];
+  const cuenta = (s: Seccion, casa: (e: Elemento) => boolean) => es.filter((e) => !e.caducado && casaSeleccion(e, sel, ahora, s) && casa(e)).length;
+  // lo que no tiene nada no se enseña, salvo que esté puesto
+  const conAlgo = <K extends string>(ops: OpcionHoja<K>[]) => ops.filter((o) => o.cuenta || o.on);
+  const orden = ordenOrigenes([...es.map(claveOrigen), ...sel.origenes]);
   const origenes = orden.map((k) => ({ clave: k, nombre: nombreClaveOrigen(k), cuenta: cuenta("origenes", (e) => claveOrigen(e) === k), on: sel.origenes.includes(k) }));
   const nombresTema = [...new Set(es.map(temaDe).filter((t): t is string => !!t))];
   const temas = nombresTema
@@ -317,7 +352,7 @@ export function hojaFiltros(es: readonly Elemento[], sel: Seleccion, ahora: Date
     on: sel.cuando.includes(c),
   }));
   const total = filtrar(es, sel, ahora).length;
-  return { origenes, temas, estados, cuando, total, resumen: resumenSeleccion(sel, total) };
+  return { origenes: conAlgo(origenes), temas: conAlgo(temas), estados: conAlgo(estados), cuando: conAlgo(cuando), total, resumen: resumenSeleccion(sel, total) };
 }
 
 const minus = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -349,7 +384,7 @@ export function nombrePastilla(sel: Seleccion): string {
     ...sel.cuando.map((c) => minus(NOMBRE_CUANDO[c])),
   ];
   const n = partes.join(" ").trim();
-  return n ? n.charAt(0).toUpperCase() + n.slice(1) : "Mi pastilla";
+  return n ? n.charAt(0).toUpperCase() + n.slice(1) : "Mi filtro";
 }
 
 export function nuevaPastilla(sel: Seleccion, existentes: readonly Pastilla[], azar: () => number = Math.random): Pastilla {
@@ -383,7 +418,7 @@ export function leerPastillas(crudo: string | null): Pastilla[] {
       nombre: p.nombre,
       propia: true,
       sel: {
-        origenes: textos(p.sel.origenes, ORIGEN_OK) as Origen[],
+        origenes: textos(p.sel.origenes).filter((o) => ORIGEN_OK.has(o) || o.startsWith("otro:")),
         temas: textos(p.sel.temas),
         estados: textos(p.sel.estados, ESTADO_OK) as Estado[],
         cuando: textos(p.sel.cuando, CUANDO_OK) as Cuando[],
@@ -391,76 +426,117 @@ export function leerPastillas(crudo: string | null): Pastilla[] {
     }));
 }
 
-/* ---------- vista «Importancia» ---------- */
+/* ---------- la lista ---------- */
 
 const ms = (d: Date | null) => d?.getTime() ?? 0;
+const HORA_MS = 3_600_000;
 
-/** Lo que vence antes y lo urgente arriba; después lo que pide respuesta; después lo vigilado. */
-function pesoParaTi(e: Elemento): number {
-  if (e.vence || e.urgente) return 0;
-  if (e.pideRespuesta) return 1;
-  if (e.vigilando) return 3;
-  return 2;
+/** Lo que vence se enseña con una semana; lo que pide respuesta, dos semanas; lo urgente sin fecha, dos días. */
+const VENCE_EN = 7 * 24 * HORA_MS;
+const PIDE_DURA = 14 * 24 * HORA_MS;
+const URGENTE_DURA = 48 * HORA_MS;
+
+/** «Confirma hoy», «mañana a las 10», «antes de las 8»: pasado ese día, ya no toca. */
+function eraParaOtroDia(e: Elemento, ahora: Date): boolean {
+  if (!e.cuando) return false;
+  const dias = -diasEntre(e.cuando, ahora);
+  if (/\b(hoy|esta (tarde|noche|mañana)|antes de las? \d)/i.test(e.asunto)) return dias > 0;
+  return /\bmañana\b/i.test(e.asunto) && dias > 1;
 }
 
-export type VistaImportancia = { paraTi: Elemento[]; resto: Elemento[]; subtitulo: string; restoSinLeer: number };
-
-/** `conHechos`: con el filtro «Hecho», lo resuelto también sale (en «El resto», nunca en «Para ti»). */
-export function vistaImportancia(es: readonly Elemento[], ahora: Date, conHechos = false): VistaImportancia {
-  const abiertos = conHechos ? [...es] : es.filter((e) => !e.resuelto);
-  const paraTi = abiertos
-    .filter((e) => e.importante && !e.resuelto)
-    .sort((a, b) => pesoParaTi(a) - pesoParaTi(b) || (a.vence && b.vence ? ms(a.vence) - ms(b.vence) : 0) || ms(b.cuando) - ms(a.cuando));
-  const resto = abiertos.filter((e) => !e.importante || e.resuelto).sort((a, b) => ms(b.cuando) - ms(a.cuando));
-  return { paraTi, resto, subtitulo: subtituloParaTi(paraTi, abiertos.length, ahora), restoSinLeer: resto.filter((e) => !e.leido).length };
+export function teToca(e: Elemento, ahora: Date): boolean {
+  if (e.resuelto || e.caducado || !e.importante || esperaAOtro(e)) return false;
+  if (e.vence) return e.vence >= ahora && ms(e.vence) - ahora.getTime() <= VENCE_EN;
+  if (eraParaOtroDia(e, ahora)) return false;
+  return ahora.getTime() - ms(e.cuando) <= (e.pideRespuesta ? PIDE_DURA : URGENTE_DURA);
 }
 
-/** «4 de 14. Una entrega cierra hoy.» */
-export function subtituloParaTi(paraTi: readonly Elemento[], total: number, ahora: Date): string {
-  if (!total) return "Estás al día.";
-  if (!paraTi.length) return "Nada importante ahora mismo.";
-  const hoy = paraTi.filter((e) => e.vence && diasEntre(e.vence, ahora) === 0).length;
-  const piden = paraTi.filter((e) => e.pideRespuesta).length;
-  const extra = hoy
-    ? hoy === 1
-      ? "Una entrega cierra hoy."
-      : `${hoy} entregas cierran hoy.`
-    : piden
-      ? piden === 1
-        ? "Una pide respuesta."
-        : `${piden} piden respuesta.`
-      : "";
-  return `${paraTi.length} de ${total}.${extra ? ` ${extra}` : ""}`;
+/** Un seguimiento o algo que la secre vigila: la pelota no está en tu tejado. */
+const esperaAOtro = (e: Elemento) => e.vigilando || (e.aviso.productor === "lazos" && e.origen !== "sistema");
+
+export type Monton = { clave: string; nombre: string; marca: Marca; elementos: Elemento[] };
+export type FilaBandeja = { tipo: "uno"; clave: string; e: Elemento } | { tipo: "monton"; clave: string; m: Monton };
+export type SeccionBandeja = { titulo: string; filas: FilaBandeja[] };
+export type VistaBandeja = { teToca: Elemento[]; secciones: SeccionBandeja[]; antes: number };
+
+/** A partir de cuántas cosas del mismo sitio se juntan en un montón. */
+export const MIN_MONTON = 3;
+/** Cuántas filas de «Antes» salen sin pedir más. */
+export const FILAS_ANTES = 5;
+
+/** De qué montón es: tu ordenador, lo que espera a otro, un módulo o un mismo remitente. */
+function montonDe(e: Elemento): { clave: string; nombre: string } {
+  if (e.origen === "sistema") return { clave: "ordenador", nombre: NOMBRE_ORIGEN.sistema };
+  if (esperaAOtro(e)) return { clave: "esperando", nombre: "Esperando respuesta" };
+  if (e.origen === "correo" || e.origen === "mensajes") return { clave: `de:${plano(e.quien)}`, nombre: e.quien };
+  return { clave: claveOrigen(e), nombre: e.origenNombre || NOMBRE_ORIGEN.otro };
 }
 
-/* ---------- vista «Por tema» ---------- */
+function tramo(d: Date | null, ahora: Date): string {
+  const n = d ? diasEntre(d, ahora) : -999;
+  return n >= 0 ? "Hoy" : n === -1 ? "Ayer" : n > -7 ? "Últimos 7 días" : "Antes";
+}
 
-export const FILAS_TEMA = 3;
-export type BloqueTema = { tema: string; meta: string; caliente: boolean; filas: Elemento[]; mas: number };
+const cuandoFila = (f: FilaBandeja) => (f.tipo === "uno" ? f.e.cuando : f.m.elementos[0]!.cuando);
 
-/** Un bloque por tema con novedades. Lo que no tiene tema va a «Otros», al final. */
-export function vistaTemas(es: readonly Elemento[], ahora: Date, abiertos: ReadonlySet<string> = new Set(), conHechos = false): BloqueTema[] {
-  const grupos = new Map<string, Elemento[]>();
-  for (const e of es) {
-    if (e.resuelto && !conHechos) continue;
-    const t = temaDe(e) ?? "Otros";
-    grupos.set(t, [...(grupos.get(t) ?? []), e]);
+/** Por días, lo último arriba. */
+export function porDias(filas: readonly FilaBandeja[], ahora: Date): SeccionBandeja[] {
+  const orden = [...filas].sort((a, b) => ms(cuandoFila(b)) - ms(cuandoFila(a)));
+  const fuera: SeccionBandeja[] = [];
+  for (const f of orden) {
+    const titulo = tramo(cuandoFila(f), ahora);
+    const ult = fuera[fuera.length - 1];
+    if (ult?.titulo === titulo) ult.filas.push(f);
+    else fuera.push({ titulo, filas: [f] });
   }
-  const bloques = [...grupos.entries()].map(([tema, xs]) => {
-    const orden = [...xs].sort((a, b) => Number(a.leido) - Number(b.leido) || pesoParaTi(a) - pesoParaTi(b) || ms(b.cuando) - ms(a.cuando));
-    const hoy = xs.some((e) => e.vence && diasEntre(e.vence, ahora) === 0);
-    const piden = xs.filter((e) => e.pideRespuesta).length;
-    const meta = hoy ? "Vence hoy" : piden ? (piden === 1 ? "1 pide respuesta" : `${piden} piden respuesta`) : "";
-    const ver = abiertos.has(tema) ? orden.length : FILAS_TEMA;
-    return { tema, meta, caliente: hoy, filas: orden.slice(0, ver), mas: Math.max(0, orden.length - ver), reciente: Math.max(...xs.map((e) => ms(e.cuando))) };
-  });
-  bloques.sort((a, b) => Number(b.caliente) - Number(a.caliente) || Number(a.tema === "Otros") - Number(b.tema === "Otros") || b.reciente - a.reciente);
-  return bloques.map(({ reciente: _r, ...b }) => b);
+  return fuera;
 }
 
-export function subtituloTemas(bloques: readonly BloqueTema[], filtrando = false): string {
-  const n = bloques.filter((b) => b.tema !== "Otros").length;
-  if (!n) return filtrando ? "Nada con este filtro." : "Aún no hay temas. La secre los crea al leer.";
-  const cuantos = `${n === 1 ? "1 tema" : `${n} temas`} con novedades.`;
-  return filtrando ? cuantos : `${cuantos} Para renombrarlos, díselo a la secre.`;
+export const enFilas = (es: readonly Elemento[]): FilaBandeja[] => es.map((e) => ({ tipo: "uno", clave: e.id, e }));
+
+/** Lo que vence antes, arriba; después lo que pide respuesta y lo urgente; dentro, lo último primero. */
+const ordenTeToca = (a: Elemento, b: Elemento) =>
+  Number(!a.vence) - Number(!b.vence) || (a.vence && b.vence ? ms(a.vence) - ms(b.vence) : 0) || Number(b.pideRespuesta) - Number(a.pideRespuesta) || ms(b.cuando) - ms(a.cuando);
+
+function montones(abiertos: readonly Elemento[], ahora: Date): Monton[] {
+  const grupos = new Map<string, Monton>();
+  for (const e of [...abiertos].sort((a, b) => ms(b.cuando) - ms(a.cuando))) {
+    if (teToca(e, ahora)) continue;
+    const { clave, nombre } = montonDe(e);
+    const g = grupos.get(clave);
+    if (g) g.elementos.push(e);
+    else grupos.set(clave, { clave, nombre, marca: clave === "ordenador" ? { tipo: "ilus", n: "servidor" } : marcaDeElemento(e), elementos: [e] });
+  }
+  return [...grupos.values()];
+}
+
+/** El montón abierto, aunque ya le queden menos de tres. `null` cuando se vacía. */
+export function montonPorClave(es: readonly Elemento[], clave: string | null, ahora: Date): Monton | null {
+  if (!clave) return null;
+  return montones(es.filter((e) => !e.resuelto && !e.caducado), ahora).find((m) => m.clave === clave) ?? null;
+}
+
+/** `sinAgrupar`: con un filtro puesto, una lista plana. `todoAntes`: «Antes» entero. */
+export function vistaBandeja(es: readonly Elemento[], ahora: Date, { sinAgrupar = false, todoAntes = false } = {}): VistaBandeja {
+  if (sinAgrupar) return { teToca: [], secciones: porDias(enFilas(es), ahora), antes: 0 };
+  const abiertos = es.filter((e) => !e.resuelto && !e.caducado);
+  const mias = abiertos.filter((e) => teToca(e, ahora)).sort(ordenTeToca);
+  const filas: FilaBandeja[] = [];
+  for (const m of montones(abiertos, ahora)) {
+    if (m.elementos.length < MIN_MONTON) filas.push(...enFilas(m.elementos));
+    else filas.push({ tipo: "monton", clave: m.clave, m });
+  }
+  const secciones = porDias(filas, ahora);
+  const ult = secciones[secciones.length - 1];
+  let antes = 0;
+  if (!todoAntes && ult?.titulo === "Antes" && ult.filas.length > FILAS_ANTES) {
+    antes = ult.filas.length - FILAS_ANTES;
+    ult.filas = ult.filas.slice(0, FILAS_ANTES);
+  }
+  return { teToca: mias, secciones, antes };
+}
+
+/** Lo que ha llegado desde la última vez que miraste la Bandeja y no has abierto: el punto. */
+export function esNuevo(a: Pick<AvisoApi, "leido" | "resuelto" | "ultima">, visto: number): boolean {
+  return !a.resuelto && a.leido === false && ms(leerFecha(a.ultima)?.d ?? null) > visto;
 }

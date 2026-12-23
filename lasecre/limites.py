@@ -13,7 +13,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from zoneinfo import ZoneInfo
 from lasecre.instancia import zona_local
 
 UMBRAL_RESTANTE = 20.0

@@ -36,7 +36,7 @@ import { useAccionesNavegador, useEstadoNavegador } from "../estado/navegador";
 import { useNav, type Rutas } from "../navegacion";
 import { useTema } from "../tema/apariencia";
 import { R } from "../tema/tokens";
-import { Baldosa, Boton, Enlace, F, Ilus, Interruptor, Lista, Pulsable, SeccionH, Sep, Tarjeta, Titulo, Vacio, VeloPulsado } from "../ui/base";
+import { Baldosa, Boton, Enlace, F, Ilus, Interruptor, Lista, Pulsable, SeccionH, Sep, Tarjeta, Titulo, VeloPulsado } from "../ui/base";
 import { Icono, type NombreIcono } from "../ui/Icono";
 import { MarcaVista } from "../ui/Logo";
 import { useMenu } from "../ui/menu";

@@ -50,7 +50,6 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterable, Protocol
-from zoneinfo import ZoneInfo
 
 from lasecre.memoria import MemoriaError, _sin_secretos
 from lasecre.util.fs import escribir_atomico

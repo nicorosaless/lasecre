@@ -166,7 +166,7 @@ def test_borrar_es_un_push_de_fondo():
                      "claro": None}
 
 
-# --- el cuerpo sin las coletillas de Bark --------------------------------------------
+# --- el cuerpo  --------------------------------------------
 
 
 def _correo(**cambios):
@@ -182,12 +182,9 @@ def _correo(**cambios):
 def test_el_cuerpo_de_la_app_no_lleva_abrir_en_ni_hablar_con_la_secre():
     from lasecre import pushes
 
-    bark = pushes.push(_correo(), id_="s1", nivel="active", bot="secre_bot", short_id="ab12cd34",
+    push = pushes.push(_correo(), id_="s1", nivel="active", bot="secre_bot", short_id="ab12cd34",
                        app="secreavisos")
-    # Bark sigue llevando la línea de enlaces.
-    assert "[Abrir en Gmail](" in bark["markdown"]
-    assert "[Hablar con la secre](https://t.me/secre_bot?start=ev_ab12cd34)" in bark["markdown"]
-    claro = apns.envio_alerta(bark, ahora=AHORA)["claro"]
+    claro = apns.envio_alerta(push, ahora=AHORA)["claro"]
     assert "Abrir en" not in claro and "Hablar con la secre" not in claro and "t.me" not in claro
     assert json.loads(claro)["cuerpo"] == "Te llega la factura de noviembre"
 
@@ -196,34 +193,18 @@ def test_los_enlaces_del_detalle_se_quedan():
     from lasecre import pushes
 
     detalle = "Mira [Abrir en GitHub](https://github.com/x/y/pull/1) y la [factura](https://x.es/f)"
-    bark = pushes.push(_correo(detalle_md=detalle), id_="s1", nivel="active", bot="secre_bot",
+    push = pushes.push(_correo(detalle_md=detalle), id_="s1", nivel="active", bot="secre_bot",
                        short_id="ab12cd34")
-    cuerpo = json.loads(apns.envio_alerta(bark, ahora=AHORA)["claro"])["cuerpo"]
+    cuerpo = json.loads(apns.envio_alerta(push, ahora=AHORA)["claro"])["cuerpo"]
     assert cuerpo == "Te llega la factura de noviembre\n\n" + detalle
-    # Un último párrafo que no son solo los enlaces de `markdown()` no se toca.
-    solo = "[Abrir en GitHub](https://github.com/x) · [otra cosa](https://x.es)"
-    assert pushes.sin_enlaces("Hola\n\n" + solo) == "Hola\n\n" + solo
-    assert pushes.sin_enlaces("[Hablar con la secre](https://t.me/b)") == ""
 
 
-def test_sin_enlaces_es_lo_que_markdown_hace_sin_ellos():
+def test_sin_resumen_ni_detalle_el_cuerpo_es_el_titulo():
     from lasecre import pushes
 
-    for evento in (_correo(), _correo(resumen="", detalle_md="**Ojo** (a) [b](https://c.es/d)"),
-                   _correo(url_externa="https://x.es/a_(b)", resumen="")):
-        con = pushes.markdown(evento, secre="https://t.me/secre_bot?start=ev_ab12cd34")
-        sin = pushes.markdown(evento, secre="https://t.me/b", enlaces=False)
-        assert "Abrir en" in con and "Abrir en" not in sin
-        assert (pushes.sin_enlaces(con) or pushes.escapar(evento.titulo)) == sin
-
-
-def test_un_cuerpo_que_solo_eran_enlaces_vale_el_titulo():
-    from lasecre import pushes
-
-    bark = pushes.push(_correo(resumen="", titulo="Factura *luz*"), id_="s1", nivel="active",
+    push = pushes.push(_correo(resumen="", titulo="Factura *luz*"), id_="s1", nivel="active",
                        bot="secre_bot", short_id="ab12cd34")
-    assert bark["markdown"].startswith("[Abrir en Gmail]")
-    assert json.loads(apns.envio_alerta(bark, ahora=AHORA)["claro"])["cuerpo"] == "Factura \\*luz\\*"
+    assert json.loads(apns.envio_alerta(push, ahora=AHORA)["claro"])["cuerpo"] == "Factura \\*luz\\*"
 
 
 # --- el emisor -----------------------------------------------------------------------

@@ -19,7 +19,6 @@ import secrets
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 from lasecre.instancia import zona_local
 
 def _momento(texto) -> datetime | None:

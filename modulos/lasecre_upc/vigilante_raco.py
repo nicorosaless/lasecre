@@ -51,17 +51,12 @@ import re
 import unicodedata
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Iterable
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from lasecre import eventos
-from lasecre.util.lectura import es_funcion_de_lectura as atenea_es_lectura
 from lasecre_upc.raco.inventario import slug
 from lasecre.util.fs import escribir_atomico
-
-if TYPE_CHECKING:
-    from lasecre.enrutador import ResultadoVerificacion
 
 FICHERO_ESTADO = "raco-entregas-estado.json"
 VERSION = 1
@@ -642,40 +637,7 @@ def grupo_digest(fuente: str, asignatura: str) -> str:
 
 # --- el cruce Racó-Atenea ------------------------------------------------------------
 
-# Margen para dar por la misma entrega un plazo del Racó y otro de Atenea.
-MARGEN_CRUCE = timedelta(hours=24)
-
-
 def _normal(texto: str) -> str:
     plano = unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode()
     return " ".join(re.findall(r"[a-z0-9]+", plano.lower()))
 
-
-def _como_entrega(valor) -> Entrega:
-    return valor if isinstance(valor, Entrega) else Entrega.desde_dict(valor)
-
-
-def cruzar_raco_atenea(entrega_raco, entregas_atenea: Iterable, *,
-                       ahora: datetime | None = None) -> "ResultadoVerificacion":
-    """El estado de una entrega del Racó según Atenea, si hay una sola tarea de
-    Atenea de la misma asignatura y título (normalizados) con plazo a ±24 h.
-    Si no, `desconocido`: un cruce dudoso no vale como evidencia."""
-    from lasecre.enrutador import ResultadoVerificacion
-
-    momento = (ahora or datetime.now(timezone.utc)).isoformat()
-    raco = _como_entrega(entrega_raco)
-    plazo = _fecha(raco.plazo_iso)
-    candidatas = []
-    for valor in entregas_atenea:
-        atenea = _como_entrega(valor)
-        otro = _fecha(atenea.plazo_iso)
-        if (plazo is not None and otro is not None and abs(otro - plazo) <= MARGEN_CRUCE
-                and _normal(atenea.asignatura) == _normal(raco.asignatura)
-                and _normal(atenea.titulo) == _normal(raco.titulo)):
-            candidatas.append(atenea)
-    if len(candidatas) != 1:
-        motivo = "sin tarea de Atenea que encaje" if not candidatas else "varias tareas de Atenea encajan"
-        return ResultadoVerificacion("desconocido", motivo, "atenea", momento)
-    [atenea] = candidatas
-    estado = {True: "hecho", False: "pendiente"}.get(atenea.entregada, "desconocido")
-    return ResultadoVerificacion(estado, f"Atenea: {atenea.titulo}", atenea.clave, momento)

@@ -54,25 +54,13 @@ class RepartidorLento:
     def __init__(self, espera=0.0, falla=False):
         self.espera, self.falla = espera, falla
         self.borrados = []
-        self.bark = object()  # no es un CanalEnrutado: mira también la app
 
     def _borrar(self, fila):
         time.sleep(self.espera)
         if self.falla:
             raise RuntimeError("token-que-no-debe-salir")
-        self.borrados.append(("bark", fila.bark_id))
+        self.borrados.append(fila.bark_id)
         return "borrado"
-
-    def _app(self):
-        repartidor = self
-
-        class App:
-            disponible = True
-
-            def borrar(self, clave):
-                repartidor.borrados.append(("app", clave))
-
-        return App()
 
 
 @pytest.mark.parametrize("accion", ["resuelto", "silenciar"])
@@ -86,7 +74,7 @@ def test_contesta_resuelto_antes_de_borrar_en_los_canales(caja, accion):
     assert eventos.Libro(raiz).buscar(fila.short_id).estado == "resuelto"
     assert rep.borrados == [] and len(pendientes) == 1
     pendientes[0]()
-    assert rep.borrados == [("bark", "s123"), ("app", "s123")]
+    assert rep.borrados == ["s123"]
 
 
 def test_el_borrado_lento_no_retiene_la_respuesta(caja):

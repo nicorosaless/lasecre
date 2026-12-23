@@ -4,7 +4,7 @@ Desde el 2026-11-24 (`docs/plan-secre-bark/plan.md`) Telegram es para hablar,
 y solo quedan tres clases de tarjeta: `necesito` (una aprobación de la secre
 o la pregunta de un hilo de T3, con botones), `caso` (una propuesta a las
 fichas, con Aplicar, Descartar y Ver) e `informe` (el buenos días). Lo demás
-es un evento a Bark (`lasecre.eventos`).
+es un evento a la app (`lasecre.eventos`).
 
 Una tarjeta tiene `clase` y `clave`. `comparar` dice qué hacer con ella:
 
@@ -36,11 +36,10 @@ import json
 import os
 import secrets
 import sqlite3
-from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta, timezone
+from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
-from typing import Iterable, Iterator, Sequence
-from zoneinfo import ZoneInfo
+from typing import Iterator, Sequence
 
 from lasecre.util import fs
 from lasecre.instancia import zona_local

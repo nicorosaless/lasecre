@@ -11,7 +11,6 @@ import enum
 import sys
 import types
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 
 import pytest
 

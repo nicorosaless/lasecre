@@ -1,6 +1,5 @@
 /**
- * Datos de demostración de la Bandeja v3 (maqueta `docs/lasecre/maquetas/bandeja-v3.html`). Las
- * fechas salen de `ahora`, así «Hoy» y «Vence hoy» se ven bien cualquier día que se abra la demo.
+ * Datos de demostración de la Bandeja. Las fechas salen de `ahora`, así «Hoy» y «Vence hoy» se ven bien cualquier día que se abra la demo.
  * La usuaria de ejemplo es Marta, como en la maqueta del onboarding.
  */
 import type { AvisoApi, PlazoApi } from "../api/tipos";
